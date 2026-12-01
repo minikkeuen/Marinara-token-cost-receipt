@@ -8,7 +8,7 @@ const presets = fs.readFileSync(path.join(packageDir, 'presets.js'), 'utf8');
 const calculator = fs.readFileSync(path.join(packageDir, 'calculator.js'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'manifest.json'), 'utf8'));
 assert.deepEqual(manifest.config.jsPath, ['presets.js','calculator.js','extension.js']);
-assert.equal(manifest.config.version, '3.2.1');
+assert.equal(manifest.config.version, '3.2.2');
 const names = presets.match(/  return \{ (.+) \};/)[1];
 const definitions = presets.slice(presets.indexOf('{\n')+2, presets.lastIndexOf('  return {'));
 const baseline = calculator+'\n'+entry.replace('  const { '+names+' } = createTokenCostReceiptPresetDefinitions();\n', definitions);
