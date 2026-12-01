@@ -62,3 +62,12 @@ USD per one million text tokens. These presets use the provider's direct Standar
 - Kimi K3.1 Pro: input $2, cache read $0.20, 5m write $2, 1h write $4, output $10; Highspeed input $4, read $0.20, write $4/$8, output $20. K2.7 Code input $0.95, read $0.19, output $4; Highspeed input $1.90, read $0.38, output $8. https://platform.moonshot.ai/
 
 Exclude Batch/Flex/Vertex billing, cache storage, audio/image tariffs, and account-specific discounts. Saved custom model profiles are retained.
+
+## 2026-12-01 가격 검증 (v3.2.1)
+
+- [OpenAI Standard 가격표](https://developers.openai.com/api/docs/pricing?context-length=long&site_locale=en), [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), [Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol?site_locale=en): 입력/읽기/30m 쓰기/12h 쓰기/출력 Astra 8/0.4/10/20/40, Sol 2/0.1/2.5/5/10. [캐시 문서](https://developers.openai.com/api/docs/guides/prompt-caching): 12h 쓰기는 Responses API에서 2.5배 입력, 30m는 1.25배. 자동 계산은 30m 기본값이며 사용자는 프리셋 선택으로 12h 고정 단가를 저장할 수 있음. [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol?site_locale=en), [Luna](https://developers.openai.com/api/docs/models/gpt-6-luna): >272K 전체 요청 입력/캐시 2배, 출력 1.5배. 6.2도 같은 기준(공식 Fast 표와 Sol 모델 문서 대조).
+- [GPT-5.6 Sol 모델 문서](https://developers.openai.com/api/docs/models/gpt-5.6-sol?site_locale=en), [8월 21일 공식 발표](https://community.openai.com/t/20-price-reduction-for-gpt-5-6-sol-api-codex-credits-and-chatgpt-work/1391726): 기존 5/0.5/6.25/30, 할인 4/0.4/5/20. 11월 30일 할인 종료 확정이나 종료 후 공식 신규 단가 미확인. 할인 후 자동 가격은 미확인 처리하며 원래 정가 복귀를 가정하지 않음. 이전 날짜 요금은 발표 날짜 기준 UTC 자정 근사; 정확한 전환 시각 미확인.
+- [Claude 2026-10-07 출시 노트](https://platform.claude.com/docs/en/release-notes/overview?entry=september-28-2026): Sonnet 5.5 cache read 0.20→0.10, 기타 단가 동일. 날짜 기준 UTC 근사. Sonnet 5 단가 유지.
+- [Google 2026-11-18 Neon 공식 발표](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/?type=AI): 3/0.15/0/15, Gemini Developer API 텍스트 Standard 추정. Vertex 요금 제외.
+- [DeepSeek 가격표](https://api-docs.deepseek.com/quick_start/pricing/) 및 [중국 2027 공휴일 공식 일정](https://english.beijing.gov.cn/latest/news/202611/t20261109_4937887.html): 주말과 2027년 공휴일 전체 오프피크. 대체 근무일도 주말 규칙 유지. 2026년 공휴일 규칙의 정확한 시행일과 2028년 이후 공휴일은 확인되지 않아 기존 계산 유지. 외부 일정 API 추가 없음.
+- GLM-5.4 일반 종량제 신규 요금 및 GLM/Kimi의 미검증 세부 가격은 변경하지 않음. 실제 청구액 검증 없음.

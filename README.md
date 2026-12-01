@@ -2,7 +2,7 @@
 
 [한국어 사용법](README-KO.md) · [Changelog](CHANGELOG.md)
 
-View per-message token usage and estimated text API costs in Marinara. **v3.2.0 · compatible with official Marinara Engine v2.5.3**, without Engine modifications.
+View per-message token usage and estimated text API costs in Marinara. **v3.2.1 · compatible with official Marinara Engine v2.5.3**, without Engine modifications.
 
 ## 1. Install
 
@@ -39,7 +39,7 @@ No manual setup is needed if the automatic preset matches your billing arrangeme
 ![Model price presets](Images/cost-setting-preset.png)
 
 3. Check rates per **one million tokens**, the currency (USD/CNY), and how cache tokens are included in reported input.
-4. Where supported, select the cache-write TTL that matches your actual connection. This does not change Engine cache settings.
+4. Where supported, select the cache-write TTL that matches your actual connection (Claude/Kimi 5m/1h; OpenAI 30m/12h, with 12h for Responses). Automatic OpenAI estimates default to 30m; actual retention is not available from Engine metadata. This does not change Engine cache settings.
 5. Save and recalculate (저장·재계산).
 
 ![Model price settings](Images/cost-setting.png)
@@ -75,7 +75,7 @@ After regeneration or a swipe change, usage may temporarily be unavailable. Reop
 
 Stored exchange rates are reused. The extension refreshes missing or expired rates on startup and when needed after saving rates (six-hour freshness window). You can also refresh them manually in the receipt settings.
 
-> Existing screenshots illustrate the workflow; some labels, options and displayed prices differ in v3.2.0. See the [Korean guide](README-KO.md) for exact UI labels.
+> Existing screenshots illustrate the workflow; some labels, options and displayed prices differ in v3.2.1. See the [Korean guide](README-KO.md) for exact UI labels.
 
 ## Features and billing limitations
 

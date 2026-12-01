@@ -5,12 +5,13 @@ const {harness,source}=require('./metadata-lazy.test.cjs');
 const t=harness();
 const unitFields=['input','read','write','output','write1h'];
 const prices={
+  'gpt-6.2-astra':[8,.4,10,40], 'gpt-6.2-sol':[2,.1,2.5,10], 'gpt-5.6-sol-original':[5,.5,6.25,30],
   'gpt-6-astra':[10,1,12.5,50], 'gpt-6.1-terra':[1,.05,1.25,5], 'gpt-6.1-sol':[2,.1,2.5,10], 'gpt-6-sol':[2,.2,2.5,10], 'gpt-6-luna':[.1,.01,.125,.5],
   'gpt-5.6-sol':[4,.4,5,20], 'gpt-5.6-terra':[2,.2,2.5,12], 'gpt-5.6-luna':[.2,.02,.25,1.2],
   'gpt-5.5':[5,.5,0,30], 'gpt-5.4':[2.5,.25,0,15], 'gpt-5.4-mini':[.75,.075,0,4.5], 'gpt-5.4-nano':[.2,.02,0,1.25],
   'claude-fable-5-2':[8,.2,10,40,16], 'claude-haiku-5-5':[.1,.01,.125,.5,.2], 'claude-fable-5-1':[10,.25,12.5,50,20], 'claude-fable-5':[10,1,12.5,50,20], 'claude-opus-5-5':[4,.2,5,20,8],
-  'claude-opus-5':[5,.5,6.25,25,10], 'claude-sonnet-5':[2,.2,2.5,10,4], 'claude-sonnet-4-6':[3,.3,3.75,15,6], 'claude-haiku-4-5':[1,.1,1.25,5,2],
-  'gemini-4-carbon-argon':[2,.1,0,10], 'gemini-4-carbon-argon-standard':[4,.2,0,20], 'gemini-4-hydrogen':[1.5,.075,0,7.5],
+  'claude-opus-5':[5,.5,6.25,25,10], 'claude-sonnet-5':[2,.2,2.5,10,4], 'claude-sonnet-5-5-original':[2,.2,2.5,10,4], 'claude-sonnet-5-5':[2,.1,2.5,10,4], 'claude-sonnet-4-6':[3,.3,3.75,15,6], 'claude-haiku-4-5':[1,.1,1.25,5,2],
+  'gemini-4-carbon-argon':[2,.1,0,10], 'gemini-4-carbon-argon-standard':[4,.2,0,20], 'gemini-4-hydrogen':[1.5,.075,0,7.5], 'gemini-4-neon':[3,.15,0,15],
   'gemini-3.8-flash':[.75,.075,0,3.75], 'gemini-3.8-flash-standard':[1.5,.15,0,7.5], 'gemini-3.5-flash':[1.5,.15,0,9],
   'gemini-3.1-pro-preview':[2,.2,0,12], 'gemini-3.5-flash-lite':[.3,.03,0,2.5], 'gemini-3.1-flash-lite':[.25,.025,0,1.5],
   'deepseek-v4.1-flash':[.15,.003,0,.6], 'deepseek-v4-pro':[.66,.022,0,1.98],
@@ -43,10 +44,11 @@ for(const p of t.h.PRESETS) {
   body.querySelector('[name=cacheTtl]').value='5m';body.querySelector('[data-act=load-preset]').listeners.get('click')();
   const loaded=p.dynamicPricing?{...p,...(p.id==='deepseek-v4-pro'?{input:1.32,read:.044,write:0,output:3.96}:{input:.30,read:.006,write:0,output:1.2})}:p;
   for(const field of ['input','read','write','output','currency','adjustment'])assert.equal(body.querySelector(`[name=${field}]`).value,String(loaded[field]));
+  if(p.write12h!=null){body.querySelector('[name=cacheTtl]').value='12h';body.querySelector('[name=cacheTtl]').listeners.get('change')();assert.equal(body.querySelector('[name=write]').value,String(p.write12h));}
   if(p.write1h!=null){body.querySelector('[name=cacheTtl]').value='1h';body.querySelector('[name=cacheTtl]').listeners.get('change')();assert.equal(body.querySelector('[name=write]').value,String(p.write1h));}
 }
 // Expected groups retain every individual model ID and only one displayed option.
-for(const [model,id] of Object.entries({'gemini-3.6-flash':'gemini-3.8-flash','gemini-3.7-flash':'gemini-3.8-flash','glm-5.1':'glm-5.3','glm-5.2':'glm-5.3','claude-opus-4-5':'claude-opus-5','claude-opus-4-6':'claude-opus-5','claude-opus-4-7':'claude-opus-5','claude-opus-4-8':'claude-opus-5','claude-sonnet-5-5':'claude-sonnet-5','claude-mythos-5-1':'claude-fable-5-1'}))assert.equal(t.h.currentPreset({model:model+'-2026-09-28'})?.id,id);
+for(const [model,id] of Object.entries({'gemini-3.6-flash':'gemini-3.8-flash','gemini-3.7-flash':'gemini-3.8-flash','glm-5.1':'glm-5.3','glm-5.2':'glm-5.3','claude-opus-4-5':'claude-opus-5','claude-opus-4-6':'claude-opus-5','claude-opus-4-7':'claude-opus-5','claude-opus-4-8':'claude-opus-5','claude-sonnet-5-5':'claude-sonnet-5-5-original','claude-mythos-5-1':'claude-fable-5-1'}))assert.equal(t.h.currentPreset({model:model+'-2026-09-28'})?.id,id);
 assert.ok(!t.h.PRESETS.some(p=>p.id==='claude-sonnet-5-until-2026-08-31'));
 assert.equal(t.h.currentPreset({model:'unknown'}),null);
 assert.equal(t.h.currentPreset({model:'gpt-6.0-unlisted'})?.id,'gpt-6-astra');
@@ -68,10 +70,10 @@ assert.equal(t.h.presetIsActive(promo,Date.parse('2027-01-01T00:00:00Z')),false)
 assert.equal(t.h.presetIsActive(standard,Date.parse('2027-01-01T00:00:00Z')),true);
 const future=harness();future.advance(Date.parse('2027-01-01T00:00:00Z')-Date.parse('2026-10-06T01:00:00Z'));
 for(const model of ['gemini-3.6-flash','gemini-3.7-flash','gemini-3.8-flash'])assert.equal(future.h.currentPreset({model})?.id,standard.id);
-assert.equal(t.h.PRESETS.find(p=>p.id==='gpt-5.6-sol').promotionGuaranteedThrough,'2026-11-21');
-assert.equal(t.h.PRESETS.find(p=>p.id==='gpt-5.6-sol').activeUntil,undefined,'no guessed promotion end');
+assert.equal(t.h.PRESETS.find(p=>p.id==='gpt-5.6-sol').activeUntil,'2026-12-01');
+assert.equal(future.h.currentPreset({model:'gpt-5.6-sol'}),null,'no guessed post-promotion price');
 // Approved corrections: retain the same threshold and multipliers; include 6.1 and double 5.6 writes.
-for(const model of ['gpt-6.1-terra','gpt-6.1-sol','gpt-6-sol','gpt-6-astra','gpt-6-luna','gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna']) {
+for(const model of ['gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6.1-sol','gpt-6-sol','gpt-6-astra','gpt-6-luna','gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna']) {
   const p=t.h.currentPreset({model});const short=t.h.compute({model,provider:'openai',tokensPrompt:272000,tokensCachedPrompt:100,tokensCacheWritePrompt:200,tokensCompletion:300},p);
   const long=t.h.compute({model,provider:'openai',tokensPrompt:272001,tokensCachedPrompt:100,tokensCacheWritePrompt:200,tokensCompletion:300},p);
   assert.equal(short.tier,null);assert.equal(long.tier.threshold,272000);
