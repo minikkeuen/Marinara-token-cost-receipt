@@ -61,13 +61,9 @@ function createTokenCostReceiptCalculator(defs){
       if(entry) return use(entry,'saved');
       profileConflict=true;
     }else{
-      // Before v3.2.0 RP stored the provider inferred from the model name.
-      const unknown=g.providerInferred||!g.provider||g.provider==='unknown';
-      const legacy=matches.filter(entry=>unknown||entry.provider==='unknown'||entry.provider===''||
-        entry.provider===inferProvider(entry.raw)||entry.provider===inferProvider(model));
-      if(legacy.length){
-        // Do not silently pick between conflicting legacy rates.
-        const entry=unique(matches)&&unique(legacy);
+      // A single model rate is shared across routes, as before v3.2.0.
+      if(matches.length){
+        const entry=unique(matches);
         if(entry) return use(entry,'saved-legacy');
         profileConflict=true;
       }

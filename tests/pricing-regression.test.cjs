@@ -89,4 +89,5 @@ assert.equal(compute(proxyLong,resolveProfile({},proxyLong)).rates.input,4);
 const proxyDs={provider:'custom',model:'deepseek/deepseek-v4-pro',tokensPrompt:1000,tokensCompletion:100,messageTimestamp:Date.parse('2026-10-06T01:00:00Z')};
 assert.equal(compute(proxyDs,resolveProfile({},proxyDs)).rates.input,1.32);
 assert.equal(compute(proxyDs,resolveProfile({profiles:{'custom::deepseek/deepseek-v4-pro':legacy}},proxyDs)).rates.input,2);
-console.log('PASS: v3.2.2 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
+assert.equal(resolveProfile({profiles:{'openrouter::gemini-4-carbon':newer}},{provider:'custom',model:'gemini-4-carbon'}).input,4);
+console.log('PASS: v3.2.3 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
