@@ -6,7 +6,7 @@ Supports official Marinara Engine 2.5.3 without Engine changes. Receipts use sto
 
 ## Installation
 
-Install the personal extension package containing `manifest.json`, `presets.js`, and `extension.js`. The `manifest.json` preserves the required script load order.
+Install the personal extension package containing `manifest.json`, `presets.js`, `calculator.js`, and `extension.js`. The `manifest.json` preserves the required script load order (presets, standalone calculator, extension UI). `createTokenCostReceiptCalculator(definitions)` can be consumed independently of the UI; no Shell or Engine modification is required.
 
 ## Documentation
 

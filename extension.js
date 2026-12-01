@@ -72,6 +72,7 @@
   const CHAT_MESSAGES_TTL = 15 * 1000;
   const FX_TTL = 6 * 60 * 60 * 1000;
   const { PRESET_GROUPS, PRESETS, DEEPSEEK_V4_RATES, DEEPSEEK_V4_LEGACY_RATES, DEEPSEEK_V4_TIER_START, DEEPSEEK_WEEKEND_RULE_START, DEEPSEEK_V41_FLASH_START } = createTokenCostReceiptPresetDefinitions();
+  const { normalizeUsage,canonicalModel,directProvider,standardTier,resolveProfile,deepSeekModelId,deepSeekPricingAt,deepSeekPricingForUsage,effectivePreset,presetIsActive,currentPreset,tierFor,compute }=createTokenCostReceiptCalculator({ PRESETS, DEEPSEEK_V4_RATES, DEEPSEEK_V4_LEGACY_RATES, DEEPSEEK_V4_TIER_START, DEEPSEEK_WEEKEND_RULE_START, DEEPSEEK_V41_FLASH_START });
   let cfg = { ...defaults }, lastReceipt = null, anchorButton = null, activeRequest = null, panelView = 'receipt';
   const chatMessageCaches = new Map();
   let receiptContext = null;
@@ -126,16 +127,6 @@
   }
   function currentChatId(){
     return activeSidebarChatId()||latestRequestedChatId();
-  }
-  function inferProvider(model){
-    const value=String(model||'').toLowerCase();
-    if(value.startsWith('claude-')||value.startsWith('anthropic/')) return 'anthropic';
-    if(value.startsWith('gemini-')||value.startsWith('google/')) return 'google';
-    if(value.startsWith('deepseek-')||value.startsWith('deepseek/')) return 'deepseek';
-    if(value.startsWith('glm-')||value.startsWith('zhipu/')) return 'zhipu';
-    if(value.startsWith('kimi-')||value.startsWith('moonshot/')) return 'moonshot';
-    if(/^(?:gpt-|o\d|chatgpt-)/.test(value)||value.startsWith('openai/')) return 'openai';
-    return 'unknown';
   }
   const parseTokenNumber = value => {
     const text=String(value??'').trim();
@@ -223,18 +214,6 @@
       if(meta) applyCreatedAtToMessage(message,meta,cache.chatId);
     }
   }
-  const hasReasoningCount=g=>typeof g?.tokensReasoning==='number'&&Number.isFinite(g.tokensReasoning)&&g.tokensReasoning>=0;
-  const geminiModel=model=>String(model||'').toLowerCase().replace(/^google\//,'');
-  const validCount=v=>Number.isSafeInteger(v)&&v>=0;
-  function normalizeUsage(g){
-    if(!g||typeof g.model!=='string'||!g.model.trim()||!validCount(g.tokensPrompt)||!validCount(g.tokensCompletion)) return null;
-    if([g.tokensCachedPrompt,g.tokensCacheWritePrompt].some(v=>v!=null&&!validCount(v))) return null;
-    const generationProvider=typeof g.provider==='string'&&g.provider?g.provider:'unknown';
-    return {...g,provider:generationProvider,generationProvider,
-      geminiDirectApi:generationProvider==='google'&&geminiModel(g.model).startsWith('gemini-'),
-      tokensCachedPrompt:validCount(g.tokensCachedPrompt)?g.tokensCachedPrompt:0,
-      tokensCacheWritePrompt:validCount(g.tokensCacheWritePrompt)?g.tokensCacheWritePrompt:0};
-  }
   function visibleSwipe(messageElement){
     const input=messageElement.querySelector('.mari-message-swipes input');
     const value=input?.value;
@@ -283,132 +262,7 @@
       tokensCacheWritePrompt:parseTokenNumber(label.match(/cache\s+write\s+(\d[\d,.\u00a0\u202f ]*)/i)?.[1])||0,
     };
   }
-  function canonicalModel(model){
-    return String(model||'').trim().toLowerCase().replace(/^~?(?:openai|anthropic|google|deepseek|z-ai|zhipu|moonshot)\//,'');
-  }
-  function directProvider(g){
-    if(g.providerInferred) return false;
-    const expected=inferProvider(canonicalModel(g.model));
-    const actual=g.generationProvider||g.provider;
-    return expected!=='unknown'&&(actual===expected||(expected==='zhipu'&&actual==='zai'));
-  }
-  function standardTier(g){
-    return (!g.serviceTier||['auto','default','standard'].includes(g.serviceTier))&&
-      !/(?:^|[-_/])(?:flex|deferred|batch|fast|priority)(?:[-_/]|$)/i.test(g.model||'');
-  }
-  function profileFor(g){
-    const key=`${g.provider||''}::${g.model||''}`;
-    const matching=Object.entries(cfg.profiles||{}).find(([savedKey])=>{
-      const split=savedKey.indexOf('::');
-      return directProvider(g)&&split>=0&&savedKey.slice(0,split)===g.provider&&canonicalModel(savedKey.slice(split+2))===canonicalModel(g.model);
-    })?.[1];
-    const saved=cfg.profiles?.[key]||matching;
-    if(saved) return {key,...cfg,...saved,priceSource:'saved'};
-    if([cfg.input,cfg.read,cfg.write,cfg.output].some(v=>num(v)>0)) return {key,...cfg,priceSource:'legacy'};
-    const preset=directProvider(g)&&standardTier(g)?currentPreset(g):null;
-    if(preset) {
-      const p=effectivePreset(preset,g.messageTimestamp??Date.now());
-      return {key,...cfg,...p,write:cfg.cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,priceSource:'preset'};
-    }
-    return {key,...cfg,priceSource:'none'};
-  }
-  function deepSeekModelId(value){
-    const model=String(value||'').toLowerCase().replace(/^deepseek\//,'');
-    if(/^deepseek-flash(?:-|$)/.test(model)) return 'deepseek-v4.1-flash';
-    if(/^deepseek-v4[.-]1-flash(?:-|$)/.test(model)||/^deepseek-v4\.1-flash(?:-|$)/.test(model)) return 'deepseek-v4.1-flash';
-    if(/^deepseek-v4-flash(?:-|$)/.test(model)) return 'deepseek-v4-flash';
-    if(/^deepseek-v4-pro(?:-|$)/.test(model)) return 'deepseek-v4-pro';
-    return null;
-  }
-  function isDeepSeekWeekendBeijing(timestamp){
-    const beijing=new Date(Number(timestamp)+8*60*60*1000);
-    const day=beijing.getUTCDay();
-    return day===0||day===6;
-  }
-  function deepSeekPricingAt(modelOrId,now=Date.now()){
-    let id=DEEPSEEK_V4_RATES[modelOrId]?modelOrId:deepSeekModelId(modelOrId);
-    if(!id) return null;
-    const timestamp=Number(now);
-    if(!Number.isFinite(timestamp)) return null;
-    if(id==='deepseek-v4-flash'&&timestamp>=DEEPSEEK_V41_FLASH_START) id='deepseek-v4.1-flash';
-    if(id!=='deepseek-v4.1-flash'&&timestamp<DEEPSEEK_V4_TIER_START){
-      return {id,period:'legacy',historical:true,weekend:false,...DEEPSEEK_V4_LEGACY_RATES[id]};
-    }
-    if(timestamp>=DEEPSEEK_WEEKEND_RULE_START&&isDeepSeekWeekendBeijing(timestamp)){
-      return {id,period:'off-peak',historical:false,weekend:true,...DEEPSEEK_V4_RATES[id].offPeak};
-    }
-    const hour=new Date(timestamp).getUTCHours();
-    const peak=(hour>=1&&hour<4)||(hour>=6&&hour<10);
-    return {id,period:peak?'peak':'off-peak',historical:false,weekend:false,...DEEPSEEK_V4_RATES[id][peak?'peak':'offPeak']};
-  }
-  function deepSeekPricingForUsage(g){
-    const id=deepSeekModelId(g.model);
-    if(!id) return null;
-    if(g.messageTimestamp!=null&&Number.isFinite(Number(g.messageTimestamp))) return deepSeekPricingAt(id,Number(g.messageTimestamp));
-    return null;
-  }
-  function effectivePreset(p,now=Date.now()){
-    if(!p?.dynamicPricing) return p;
-    const dynamic=deepSeekPricingAt(p.id,now);
-    return dynamic?{...p,...dynamic}:p;
-  }
-  function presetIsActive(p,now=Date.now()){
-    return (!p.activeFrom||now>=Date.parse(p.activeFrom))&&(!p.activeUntil||now<Date.parse(p.activeUntil));
-  }
-  function currentPreset(g){
-    const model=canonicalModel(g.model);
-    const at=g.messageTimestamp!=null&&Number.isFinite(Number(g.messageTimestamp))?Number(g.messageTimestamp):Date.now();
-    const candidates=PRESETS.flatMap(p=>(p.modelIds||[p.modelId||p.id]).map(modelId=>({p,modelId})));
-    const exact=candidates.find(({p,modelId})=>model===modelId&&presetIsActive(p,at));
-    if(exact) return exact.p;
-    // This newly listed model must not fall through to the pre-existing GPT-6 Astra fallback.
-    if(/^gpt-6-luna(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-6-luna')||null;
-    if(/^gpt-6(?:\.0)?(?:-astra)?(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-6-astra')||null;
-    if(/^gpt-5\.6(?:-\d|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-5.6-sol')||null;
-    if(/^gemini-3\.1-pro(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gemini-3.1-pro-preview')||null;
-    return candidates.sort((a,b)=>b.modelId.length-a.modelId.length).find(({p,modelId})=>{
-      if(!presetIsActive(p,at)||!model.startsWith(`${modelId}-`)) return false;
-      if(p.id==='gpt-5.4'&&/^gpt-5\.4-(?:mini|nano|pro)(?:-|$)/.test(model)) return false;
-      if(p.id==='gpt-5.5'&&/^gpt-5\.5-pro(?:-|$)/.test(model)) return false;
-      return true;
-    })?.p||null;
-  }
-  function tierFor(g,raw){
-    const provider=String(g.provider||'').toLowerCase(), model=canonicalModel(g.model);
-    if(g.providerInferred||!standardTier(g)||Number(g.requestCount)>1) return null;
-    if(typeof g.tokensLastRequestInput==='number'&&Number.isFinite(g.tokensLastRequestInput)&&g.tokensLastRequestInput>=0) raw=g.tokensLastRequestInput;
-    else if(provider==='anthropic') raw+=num(g.tokensCachedPrompt)+num(g.tokensCacheWritePrompt);
-    if(provider==='google'&&/^gemini-3\.1-pro(?:-preview)?(?:-|$)/.test(model)&&raw>200000){
-      return {threshold:200000,input:2,read:2,write:1,output:1.5};
-    }
-    const gpt6=/^(?:gpt-6(?:\.0)?(?:-astra)?|gpt-6\.1-(?:sol|terra))(?:-|$)/.test(model);
-    if(provider==='openai'&&gpt6&&raw>272000){
-      return {threshold:272000,input:2,read:2,write:2,output:1.5};
-    }
-    if(provider==='anthropic'&&/^claude-haiku-5-5(?:-|$)/.test(model)&&raw>100000){
-      return {threshold:100000,input:5,read:5,write:5,output:5};
-    }
-    const gpt54=/^gpt-5\.4(?:-\d|$)/.test(model);
-    const gpt55=/^gpt-5\.5(?:-\d|$)/.test(model);
-    const gpt56=/^gpt-5\.6(?:$|-(?:sol(?:-pro)?|terra|luna)(?:-|$))/.test(model);
-    if(provider==='openai'&&(gpt54||gpt55||gpt56)&&raw>272000){
-      return {threshold:272000,input:2,read:2,write:gpt56?2:1,output:1.5};
-    }
-    return null;
-  }
-  function compute(g,p){
-    const raw=num(g.tokensPrompt), read=num(g.tokensCachedPrompt), write=num(g.tokensCacheWritePrompt);
-    const out=num(g.tokensCompletion)+(g.geminiDirectApi===true&&hasReasoningCount(g)?g.tokensReasoning:0);
-    const deepSeekPricing=directProvider(g)&&standardTier(g)&&p.dynamicPricing&&(!p.priceSource||p.priceSource==='preset')?deepSeekPricingForUsage(g):null;
-    const effective=deepSeekPricing?{...p,...deepSeekPricing,adjustment:'subtract-read'}:p;
-    let ordinary=raw;
-    if(effective.adjustment==='subtract-read') ordinary=Math.max(0,raw-read);
-    if(effective.adjustment==='subtract-both') ordinary=Math.max(0,raw-read-write);
-    const tier=tierFor(g,raw), factor=tier||{input:1,read:1,write:1,output:1};
-    const rates={input:num(effective.input)*factor.input,read:num(effective.read)*factor.read,write:num(effective.write)*factor.write,output:num(effective.output)*factor.output};
-    const parts={input:ordinary*rates.input/1e6,read:read*rates.read/1e6,write:write*rates.write/1e6,output:out*rates.output/1e6};
-    return {raw,ordinary,read,write,out,rates,tier,deepSeekPricing,parts,total:Object.values(parts).reduce((a,b)=>a+b,0)};
-  }
+  function profileFor(g){ return resolveProfile(cfg,g); }
   async function saveProfile(g){
     const key=`${g.provider||''}::${g.model||''}`; const q=n=>num(root.querySelector(`[name=${n}]`).value);
     const currency=root.querySelector('[name=currency]').value.trim().toUpperCase()||'USD';

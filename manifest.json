@@ -12,6 +12,7 @@
     ],
     "jsPath": [
       "presets.js",
+      "calculator.js",
       "extension.js"
     ]
   }
