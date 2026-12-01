@@ -5,9 +5,9 @@
 가격 숫자는 변경하지 않았습니다. 저장된 Provider가 직접 API와 일치하고 표준 처리 방식인 경우에만 자동 프리셋을 적용하며, 실제 청구 경로를 확인했다는 뜻은 아닙니다. 또한 알려진 기간별 요율은 메시지 작성 시각(없으면 조회 시점의 추정)으로 선택합니다. 사용자 저장 프로필은 고정값으로 유지하며 다른 공급자의 프로필을 자동 상속하지 않습니다. DeepSeek 동적 가격은 직접 API 자동 프리셋에만 적용됩니다. 장문 할증은 개별 요청의 전체 입력 길이(Anthropic 캐시 포함)를 기준으로 하고, 합산된 다중 요청은 기본 단가 추정임을 표시합니다. 공식 엔진 2.5.3의 저장 데이터만 사용하며 실제 호출별 청구, Swipe별 호출 시간, Flex/Vertex 요금은 확인하지 않습니다. `calculator.js`의 `createTokenCostReceiptCalculator(definitions)`가 독립적인 계산 규칙을 제공하고 `extension.js`는 조회·표시·설정을 담당합니다.
 
 
-금액은 공식 직접 API의 Standard 텍스트 토큰 100만 개당 USD입니다. Batch/Flex/Fast/지역 할증, 저장 시간, 검색·도구·이미지·음성 별도 요금은 추가하지 않았습니다. 기존 사용자 저장 단가도 자동 변경하지 않습니다. 새 단가는 프리셋의 값 불러오기·저장으로 적용합니다.
+금액은 공식 직접 API의 Standard 텍스트 토큰 100만 개당 USD입니다. Batch/Flex/Fast/지역 할증, 저장 시간, 검색·도구·이미지·음성 별도 요금은 추가하지 않았습니다. 기존 사용자 저장 단가도 자동 변경하지 않습니다. v3.2.0에서는 저장 단가가 없는 지원 공식 Standard API 메시지에 자동 프리셋을 적용합니다. 고정 단가를 설정하거나 변경하려면 값을 불러와 저장하거나 직접 입력합니다.
 
-## 변경된 기존 가격
+## 기존 가격 변경 이력 (2026-10-06)
 
 표의 순서는 input / cache read / cache write / output입니다.
 
@@ -22,7 +22,7 @@
 
 이전 확장 값이 공식 역사적 요금임을 보장하지 않습니다. 위 값은 현재 공식 자료에서 검증했습니다. [GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol), [Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra), [Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna), [Gemini 가격](https://ai.google.dev/gemini-api/docs/pricing), [Kimi 가격](https://platform.kimi.ai/docs/pricing/chat).
 
-## 프리셋 목록 추가 정리
+## 프리셋 목록 정리 이력 (2026-10-06 이후)
 
 - `GPT 6.0`의 내부 ID와 exact match는 `gpt-6-astra`입니다. 공식 GPT-6 Astra와 단가(input/read/write/output: 10/1/12.5/50)가 일치하므로 표시명만 `GPT-6 Astra`로 변경했습니다. 기존 GPT-6 일반명 fallback과 모든 가격·계산 규칙은 유지합니다. [공식 모델 문서](https://developers.openai.com/api/docs/models/gpt-6-astra).
 - 아래 추가 이력 중 GLM-4.5/4.6/4.7 통합 프리셋과 GLM-4.7 FlashX, Kimi K2.7 Code 및 Code HighSpeed는 현재 목록에서 제거했습니다. 기존 사용자 저장 프로필은 삭제하거나 마이그레이션하지 않습니다.
@@ -38,17 +38,17 @@
 ## 기간 및 역사적 가격
 
 - GPT-5.6 Sol의 현재 프로모션은 **최소 2026-11-21까지** 보장됩니다. 확정 종료일·후속 가격을 추측하지 않고 설명과 `promotionGuaranteedThrough`에 보존했습니다. [공식 모델 문서](https://developers.openai.com/api/docs/models/gpt-5.6-sol).
-- Gemini 3.6/3.7/3.8 Flash는 2026-12-31까지 프로모션, 2027-01-01부터 1.5 / 0.15 / 0 / 7.5입니다. 기존 `activeFrom`/`activeUntil`을 사용합니다. 공식 문서는 날짜만 제공하므로 시간대는 확정할 수 없습니다. 날짜만 저장하며 기존 JavaScript 날짜 파싱에 따라 UTC 자정에서 전환합니다. 이는 확장의 경계 처리이며 공식 청구 시각을 검증했다는 뜻은 아닙니다. 기존 저장 단가를 자동 갱신하거나 과거 Gemini 메시지에 역사적 단가를 자동 적용하는 기능은 추가하지 않았습니다. [공식 가격표](https://ai.google.dev/gemini-api/docs/pricing).
+- Gemini 3.6/3.7/3.8 Flash는 2026-12-31까지 프로모션, 2027-01-01부터 1.5 / 0.15 / 0 / 7.5입니다. 기존 `activeFrom`/`activeUntil`을 사용합니다. 공식 문서는 날짜만 제공하므로 시간대는 확정할 수 없습니다. 날짜만 저장하며 기존 JavaScript 날짜 파싱에 따라 UTC 자정에서 전환합니다. 이는 확장의 경계 처리이며 공식 청구 시각을 검증했다는 뜻은 아닙니다. 당시 버전에서는 역사적 Gemini 요율 자동 적용을 지원하지 않았으나, v3.2.0부터 저장 단가가 없는 지원 공식 Standard API 메시지는 메시지 작성 시각 기준의 알려진 요율을 자동 선택합니다. 기존 저장 단가는 자동 갱신하지 않습니다. [공식 가격표](https://ai.google.dev/gemini-api/docs/pricing).
 - DeepSeek V4 Flash의 과거 고정 요금, 기존 피크/오프피크, 주말 규칙 및 V4 Pro 데이터는 유지합니다. `deepseek-flash`는 V4.1 Flash에 연결합니다. 기존 V4 Flash/Flash Vision Exp 이름은 2026-09-10 04:00 UTC부터 V4.1 Flash 요금으로 연결하되, 이전 메시지는 기존 요금표로 계산합니다. 현재 가격표·업데이트는 V4 Pro 서비스와 기존 요금 유지가 확인되므로 오래된 출시 공지의 Pro 종료 예고를 적용하지 않았습니다. [현재 가격](https://api-docs.deepseek.com/quick_start/pricing/), [업데이트](https://api-docs.deepseek.com/updates/), [변경 시점](https://api-docs.deepseek.com/news/news260910/).
 
 ## cache read/write 계산 확인
 
-- `compute()`는 `tokensPrompt`, `tokensCachedPrompt`, `tokensCacheWritePrompt`, `tokensCompletion`을 읽습니다. write 비용은 write 토큰 × 프리셋 write 단가 × 기존 장문 배율 / 1,000,000입니다. 프리셋은 값 불러오기·저장 이후 사용자 프로필에 연결됩니다.
+- `compute()`는 `tokensPrompt`, `tokensCachedPrompt`, `tokensCacheWritePrompt`, `tokensCompletion`을 읽습니다. write 비용은 write 토큰 × 프리셋 write 단가 × 기존 장문 배율 / 1,000,000입니다. 프리셋은 자동 계산에 사용되거나 값 불러오기·저장 이후 고정 사용자 프로필에 연결됩니다.
 - OpenAI Chat Completions/Responses는 input 합계에 read/write가 포함되며 Marinara도 `cache_write_tokens`를 저장합니다. GPT-5.6 이상 프리셋은 기존 `subtract-both`를 사용합니다. 이전 모델은 write 추가 요금이 없으므로 `write:0`, `subtract-read`를 유지합니다. [공식 캐시 문서](https://developers.openai.com/api/docs/guides/prompt-caching).
 - Anthropic은 Marinara가 저장하는 input에 read/write가 포함되지 않아 `none`을 유지합니다. 기존 `write1h` 선택으로 5m/1h 단가를 적용합니다. [공식 prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
 - Kimi K3의 OpenAI 형식 usage도 read/write를 포함하므로 기존 `subtract-both`를 사용합니다. K2.6/K2.7 Code는 write가 없습니다. 기존 `write1h` 선택 경로를 재사용하며 TTL 제어의 Claude 전용 문구는 이번 범위에서 변경하지 않았습니다. [공식 캐시 문서](https://platform.kimi.ai/docs/guide/context-caching).
 - Gemini/GLM의 `write:0`은 저장 시간 요금을 토큰당 write로 변환하지 않는다는 뜻입니다. 두 공급자의 공식 usage는 input에 cache read를 포함하므로 프리셋을 `adjustment:'subtract-read'`로 교정했습니다. 기존 저장 프로필에는 프리셋 출처·사용자 수정 여부가 없어 자동 변경하지 않습니다. 공식 API 사용 시 프리셋을 다시 불러와 저장하거나 차감 방식만 변경해 저장해야 합니다. [GLM usage·청구 예시](https://docs.z.ai/guides/capabilities/cache).
-- Google Gemini 직접 API의 `candidatesTokenCount`와 `thoughtsTokenCount`는 별도 값이며, 둘 모두 기존 output 단가로 과금됩니다. 저장된 `generationInfo.provider === 'google'`로 직접 API를 확인한 경우에만 `tokensCompletion + tokensReasoning`을 적용합니다. 모델명 추정, OpenRouter, OpenAI-compatible 및 `google_vertex` 경로에는 이번 합산 규칙을 적용하지 않습니다. 화면 경로는 클릭 시 기존 `/messages` 캐시의 저장 usage를 보완 사용하고, provider·model·prompt·completion·cache read가 일치하는 유효한 reasoning만 반영합니다. 가격과 기존 장문·기간 규칙은 유지합니다. [공식 usage](https://ai.google.dev/api/generate-content.md#UsageMetadata), [공식 가격표](https://ai.google.dev/gemini-api/docs/pricing).
+- Google Gemini 직접 API의 `candidatesTokenCount`와 `thoughtsTokenCount`는 별도 값이며, 둘 모두 기존 output 단가로 과금됩니다. 저장된 `generationInfo.provider === 'google'`로 직접 API를 확인한 경우에만 `tokensCompletion + tokensReasoning`을 적용합니다. 모델명 추정, OpenRouter, OpenAI-compatible 및 `google_vertex` 경로에는 이번 합산 규칙을 적용하지 않습니다. v3.2.0은 클릭 시 `/messages` 캐시의 저장 usage를 우선 사용합니다. 현재 Swipe 또는 화면 사용량이 불일치하면 해당 metadata를 사용하지 않으며, 화면만으로 추론 토큰을 추정하지 않습니다. [공식 usage](https://ai.google.dev/api/generate-content.md#UsageMetadata), [공식 가격표](https://ai.google.dev/gemini-api/docs/pricing).
 - 사용자가 승인한 기존 장문 분기 교정: GPT-6.1 Sol에도 >272K 분기를 적용하고, GPT-5.6의 write 배율을 1에서 2로 교정했습니다. 산술식·fallback·저장소·metadata 조회 방식은 유지했습니다. [OpenAI 가격표](https://developers.openai.com/api/docs/pricing).
 
 
