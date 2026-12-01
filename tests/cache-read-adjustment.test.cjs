@@ -17,7 +17,7 @@ const near = (actual, expected) => assert.ok(Math.abs(actual-expected)<1e-12, `$
     const provider=preset.id.startsWith('gemini-')?'google':'zai';
     const model=preset.modelIds?.[0]||preset.id;
     const key=`${provider}::${model}`;
-    const g={provider,model,tokensPrompt:1000,tokensCachedPrompt:800,tokensCacheWritePrompt:0,tokensCompletion:50};
+    const g={provider,model,tokensPrompt:1000,tokensCachedPrompt:800,tokensCacheWritePrompt:0,tokensCompletion:50,messageTimestamp:preset.activeFrom?Date.parse(preset.activeFrom):Date.parse('2026-10-06T01:00:00Z')};
     const base={input:preset.input,read:preset.read,write:preset.write,output:preset.output,currency:'USD',cacheTtl:'5m'};
     // Old defaults and custom profiles have identical storage schema, with no provenance.
     for(const profile of [
@@ -51,7 +51,7 @@ const near = (actual, expected) => assert.ok(Math.abs(actual-expected)<1e-12, `$
       assert.equal(after.ordinary,200);
       near(after.total,(200*preset.input+800*preset.read+50*preset.output)/1e6);
       assert.equal(t.storageWrites.length,1);
-      assert.deepEqual(t.storageWrites[0].config.profiles[key],{...base,adjustment:'subtract-read'});
+      assert.deepEqual(t.storageWrites[0].config.profiles[key],{...base,adjustment:'subtract-read',pricingMode:'preset'});
       assert.deepEqual(t.storageWrites[0].config.profiles['openai::gpt-5.5'],profiles['openai::gpt-5.5']);
       checks++;
     }

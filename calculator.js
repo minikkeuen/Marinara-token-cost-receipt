@@ -39,21 +39,61 @@ function createTokenCostReceiptCalculator(defs){
     return (!g.serviceTier||['auto','default','standard'].includes(g.serviceTier))&&
       !/(?:^|[-_/])(?:flex|deferred|batch|fast|priority)(?:[-_/]|$)/i.test(g.model||'');
   }
+  // A dated preset is a model family, not a fixed price snapshot.
+  function presetMatchesModel(p,g){
+    if(!p) return false;
+    const at=p.activeFrom?Date.parse(p.activeFrom):p.activeUntil?Date.parse(p.activeUntil)-1:Date.now();
+    return currentPreset({...g,messageTimestamp:at})?.id===p.id;
+  }
+  function presetCacheTtl(p,ttl){
+    return p.write12h!=null?(ttl==='12h'?'12h':'30m'):p.write1h!=null?(ttl==='1h'?'1h':'5m'):ttl;
+  }
+  function presetWrite(p,ttl){
+    return ttl==='12h'&&p.write12h!=null?p.write12h:ttl==='1h'&&p.write1h!=null?p.write1h:p.write;
+  }
+  function matchesPresetSnapshot(rate,p,at){
+    if(!rate||!p) return false;
+    const effective=effectivePreset(p,at);
+    const ttl=presetCacheTtl(effective,rate.cacheTtl);
+    return ['input','read','write','output'].every(k=>typeof rate[k]==='number'&&Number.isFinite(rate[k])&&rate[k]===(k==='write'?presetWrite(effective,ttl):effective[k]))&&
+      typeof rate.currency==='string'&&rate.currency.toUpperCase()===String(effective.currency||'USD').toUpperCase()&&rate.adjustment===effective.adjustment;
+  }
+  function followsPreset(rate,g){
+    if(rate.pricingMode==='fixed') return false;
+    if(rate.pricingMode==='preset') return true;
+    // Old profiles lack provenance. Interpret only complete exact dated-preset snapshots as automatic.
+    return PRESETS.some(p=>(p.activeFrom||p.activeUntil)&&presetMatchesModel(p,g)&&matchesPresetSnapshot(rate,p));
+  }
+  function automaticProfile(cfg,g,key,ttl,profileConflict=false){
+    const preset=currentPreset(g);
+    if(preset){
+      const at=g.messageTimestamp??Date.now();
+      const dynamic=preset.dynamicPricing?deepSeekPricingAt(pricingModel(g.model),at):null;
+      const p=dynamic?{...preset,...dynamic}:preset;
+      const cacheTtl=presetCacheTtl(p,ttl);
+      return {...cfg,...p,key,cacheTtl,write:presetWrite(p,cacheTtl),
+        priceSource:'preset',referencePricing:!directProvider(g)||!standardTier(g),profileConflict};
+    }
+    return {...cfg,key,input:0,read:0,write:0,output:0,priceSource:'none',profileConflict};
+  }
   function resolveProfile(cfg,g){
     const key=`${g.provider||''}::${g.model||''}`;
     const profiles=cfg.profiles||{};
     const saved=Object.prototype.hasOwnProperty.call(profiles,key)?profiles[key]:null;
-    if(saved&&typeof saved==='object') return {...cfg,...saved,key,priceSource:'saved'};
+    const useSaved=(rate,priceSource,profileKey)=>followsPreset(rate,g)
+      ?automaticProfile(cfg,g,key,rate.cacheTtl??cfg.cacheTtl)
+      :{...cfg,...rate,key,priceSource,...(profileKey?{profileKey}:{})};
+    if(saved&&typeof saved==='object') return useSaved(saved,'saved');
     const model=canonicalModel(g.model);
     const matches=Object.entries(profiles).flatMap(([profileKey,rate])=>{
       const split=profileKey.indexOf('::');
       if(!model||split<0||!rate||typeof rate!=='object'||canonicalModel(profileKey.slice(split+2))!==model) return [];
       return [{profileKey,provider:profileKey.slice(0,split),raw:profileKey.slice(split+2),rate}];
     });
-    const signature=({rate})=>JSON.stringify(['input','read','write','output'].map(k=>num(rate[k]??cfg[k])).concat(
+    const signature=({rate})=>JSON.stringify([followsPreset(rate,g)?'preset':'fixed',...['input','read','write','output'].map(k=>num(rate[k]??cfg[k]))].concat(
       String(rate.currency??cfg.currency??'USD').toUpperCase(),rate.adjustment??cfg.adjustment??'none',rate.cacheTtl??cfg.cacheTtl??'5m'));
     const unique=entries=>entries.length&&entries.every(entry=>signature(entry)===signature(entries[0]))?entries[0]:null;
-    const use=(entry,priceSource)=>({...cfg,...entry.rate,key,priceSource,profileKey:entry.profileKey});
+    const use=(entry,priceSource)=>useSaved(entry.rate,priceSource,entry.profileKey);
     const same=matches.filter(entry=>entry.provider===(g.provider||''));
     let profileConflict=false;
     if(same.length){
@@ -73,17 +113,8 @@ function createTokenCostReceiptCalculator(defs){
       }
     }
     if(!profileConflict&&[cfg.input,cfg.read,cfg.write,cfg.output].some(v=>num(v)>0)) return {...cfg,key,priceSource:'legacy'};
-    // The model's official Standard rate is the default regardless of the route or requested tier.
-    const preset=currentPreset(g);
-    if(preset) {
-      const at=g.messageTimestamp??Date.now();
-      const dynamic=preset.dynamicPricing?deepSeekPricingAt(pricingModel(g.model),at):null;
-      const p=dynamic?{...preset,...dynamic}:preset;
-      const cacheTtl=p.write12h!=null?(cfg.cacheTtl==='12h'?'12h':'30m'):p.write1h!=null?(cfg.cacheTtl==='1h'?'1h':'5m'):cfg.cacheTtl;
-      return {...cfg,...p,key,cacheTtl,write:cacheTtl==='12h'&&p.write12h!=null?p.write12h:cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,
-        priceSource:'preset',referencePricing:!directProvider(g)||!standardTier(g),profileConflict};
-    }
-    return {...cfg,key,priceSource:'none',profileConflict};
+    // The model's official Standard rate is the default regardless of route or requested tier.
+    return automaticProfile(cfg,g,key,cfg.cacheTtl,profileConflict);
   }
   function deepSeekModelId(value){
     const model=pricingModel(value);
@@ -195,5 +226,5 @@ function createTokenCostReceiptCalculator(defs){
     const parts={input:ordinary*rates.input/1e6,read:read*rates.read/1e6,write:write*rates.write/1e6,output:out*rates.output/1e6};
     return {raw,ordinary,read,write,out,rates,tier,deepSeekPricing,parts,total:Object.values(parts).reduce((a,b)=>a+b,0)};
   }
-  return { normalizeUsage,canonicalModel,directProvider,standardTier,resolveProfile,deepSeekModelId,deepSeekPricingAt,deepSeekPricingForUsage,effectivePreset,presetIsActive,currentPreset,tierFor,compute };
+  return { normalizeUsage,canonicalModel,directProvider,standardTier,resolveProfile,presetMatchesModel,matchesPresetSnapshot,deepSeekModelId,deepSeekPricingAt,deepSeekPricingForUsage,effectivePreset,presetIsActive,currentPreset,tierFor,compute };
 }

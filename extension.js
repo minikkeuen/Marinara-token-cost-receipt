@@ -72,7 +72,7 @@
   const CHAT_MESSAGES_TTL = 15 * 1000;
   const FX_TTL = 6 * 60 * 60 * 1000;
   const { PRESET_GROUPS, PRESETS, DEEPSEEK_V4_RATES, DEEPSEEK_V4_LEGACY_RATES, DEEPSEEK_V4_TIER_START, DEEPSEEK_WEEKEND_RULE_START, DEEPSEEK_V41_FLASH_START } = createTokenCostReceiptPresetDefinitions();
-  const { normalizeUsage,canonicalModel,directProvider,standardTier,resolveProfile,deepSeekModelId,deepSeekPricingAt,deepSeekPricingForUsage,effectivePreset,presetIsActive,currentPreset,tierFor,compute }=createTokenCostReceiptCalculator({ PRESETS, DEEPSEEK_V4_RATES, DEEPSEEK_V4_LEGACY_RATES, DEEPSEEK_V4_TIER_START, DEEPSEEK_WEEKEND_RULE_START, DEEPSEEK_V41_FLASH_START });
+  const { normalizeUsage,canonicalModel,directProvider,standardTier,resolveProfile,presetMatchesModel,matchesPresetSnapshot,deepSeekModelId,deepSeekPricingAt,deepSeekPricingForUsage,effectivePreset,presetIsActive,currentPreset,tierFor,compute }=createTokenCostReceiptCalculator({ PRESETS, DEEPSEEK_V4_RATES, DEEPSEEK_V4_LEGACY_RATES, DEEPSEEK_V4_TIER_START, DEEPSEEK_WEEKEND_RULE_START, DEEPSEEK_V41_FLASH_START });
   let cfg = { ...defaults }, lastReceipt = null, anchorButton = null, activeRequest = null, panelView = 'receipt';
   const chatMessageCaches = new Map();
   let receiptContext = null;
@@ -263,10 +263,13 @@
     };
   }
   function profileFor(g){ return resolveProfile(cfg,g); }
-  async function saveProfile(g){
+  async function saveProfile(g,autoPreset){
     const key=`${g.provider||''}::${g.model||''}`; const q=n=>num(root.querySelector(`[name=${n}]`).value);
     const currency=root.querySelector('[name=currency]').value.trim().toUpperCase()||'USD';
-    cfg.profiles={...(cfg.profiles||{}),[key]:{input:q('input'),read:q('read'),write:q('write'),output:q('output'),currency,adjustment:root.querySelector('[name=adjustment]').value,cacheTtl:root.querySelector('[name=cacheTtl]').value}};
+    const rate={input:q('input'),read:q('read'),write:q('write'),output:q('output'),currency,adjustment:root.querySelector('[name=adjustment]').value,cacheTtl:root.querySelector('[name=cacheTtl]').value};
+    const at=g.messageTimestamp??Date.now();
+    const pricingMode=presetMatchesModel(autoPreset,g)&&matchesPresetSnapshot(rate,autoPreset,at)?'preset':'fixed';
+    cfg.profiles={...(cfg.profiles||{}),[key]:{...rate,pricingMode}};
     await storage.patch({config:cfg});
     await updateFx(currency,false);
     if(lastReceipt) render(lastReceipt.message,lastReceipt.usage,lastReceipt.source);
@@ -315,6 +318,13 @@
       <label>통화<select name="currency"><option value="USD" ${currency==='USD'?'selected':''}>USD (미국 달러)</option><option value="CNY" ${currency==='CNY'?'selected':''}>CNY (중국 위안화)</option></select></label><label>API input 포함 관계<select name="adjustment"><option value="none" ${p.adjustment==='none'?'selected':''}>그대로 과금 (차감 없음)</option><option value="subtract-read" ${p.adjustment==='subtract-read'?'selected':''}>cache read를 input에서 차감</option><option value="subtract-both" ${p.adjustment==='subtract-both'?'selected':''}>cache read + write를 input에서 차감</option></select></label>
       <button data-act="save">저장·재계산</button> ${supportsFx(currency)?'<button data-act="fx">현재 환율 갱신</button>':''}</details>`;
     const selectedPreset=()=>PRESETS.find(item=>item.id===body.querySelector('[name=preset]').value);
+    let autoPreset=p.priceSource==='preset'?suggested:null;
+    // Editing price fields is fixed-rate intent. Loading a matching preset restores automatic mode.
+    for(const name of ['input','read','write','output','currency','adjustment']){
+      const field=body.querySelector(`[name=${name}]`);
+      field.addEventListener('input',()=>{autoPreset=null;});
+      field.addEventListener('change',()=>{autoPreset=null;});
+    }
     const syncCacheTtlVisibility=()=>{
       const preset=selectedPreset(), visible=String(g.provider||'').toLowerCase()==='anthropic'||preset?.write1h!=null||preset?.write12h!=null;
       for(const element of body.querySelectorAll('[data-field^=cache-ttl]')) element.hidden=!visible;
@@ -339,8 +349,9 @@
       syncPresetWrite();
       body.querySelector('[name=currency]').value=String(preset.currency||'USD').toUpperCase();
       body.querySelector('[name=adjustment]').value=preset.adjustment;
+      autoPreset=selectedPreset();
     });
-    body.querySelector('[data-act=save]').addEventListener('click',()=>saveProfile(g));
+    body.querySelector('[data-act=save]').addEventListener('click',()=>saveProfile(g,autoPreset));
     body.querySelector('[data-act=fx]')?.addEventListener('click',async()=>{ body.querySelector('[data-act=fx]').textContent='갱신 중…'; await updateFx(currency,true); });
     body.querySelector('details')?.addEventListener('toggle',()=>requestAnimationFrame(placePanel));
   }

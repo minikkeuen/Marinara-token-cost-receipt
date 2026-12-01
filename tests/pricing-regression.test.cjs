@@ -68,17 +68,17 @@ for(const provider of ['google','google_vertex','custom','openai','openrouter','
     assert.equal(resolveProfile({},g).input,4);
     assert.equal(resolveProfile({}, {...g,messageTimestamp:Date.parse('2026-11-30')}).input,2);
   }
-  assert.equal(resolveProfile(legacyCfg,{provider,model:'google/gemini-4-carbon',messageTimestamp:Date.parse('2026-12-01')}).input,2);
+  assert.equal(resolveProfile(legacyCfg,{provider,model:'google/gemini-4-carbon',messageTimestamp:Date.parse('2026-12-01')}).input,4);
 }
 assert.equal(JSON.stringify(legacyCfg),before);
-assert.equal(resolveProfile({profiles:{...legacyCfg.profiles,'custom::google/gemini-4-carbon':newer}},{provider:'custom',model:'google/gemini-4-carbon'}).input,4);
-assert.equal(resolveProfile({profiles:{'custom::gemini-4-carbon':newer}},{provider:'custom',model:'google/gemini-4-carbon'}).priceSource,'saved');
+assert.equal(resolveProfile({profiles:{...legacyCfg.profiles,'custom::google/gemini-4-carbon':newer}},{provider:'custom',model:'google/gemini-4-carbon',messageTimestamp:Date.parse('2026-12-01')}).input,4);
+assert.equal(resolveProfile({profiles:{'custom::gemini-4-carbon':newer}},{provider:'custom',model:'google/gemini-4-carbon'}).priceSource,'preset');
 const conflicting={profiles:{...legacyCfg.profiles,'openrouter::gemini-4-carbon':newer}};
 const conflict=resolveProfile(conflicting,{provider:'custom',model:'gemini-4-carbon',messageTimestamp:Date.parse('2026-12-01')});
 assert.equal(conflict.profileConflict,true);assert.equal(conflict.priceSource,'preset');assert.equal(conflict.input,4);
 assert.equal(resolveProfile(conflicting,{provider:'google',model:'gemini-4-carbon'}).input,2);
-assert.equal(resolveProfile({profiles:{'openrouter::gemini-4-carbon':newer}},{provider:'unknown',providerInferred:true,model:'gemini-4-carbon'}).input,4);
-assert.equal(resolveProfile({profiles:{'google::gemini-4-carbon-flex':legacy}},{provider:'custom',model:'google/gemini-4-carbon-flex'}).priceSource,'saved-legacy');
+assert.equal(resolveProfile({profiles:{'openrouter::gemini-4-carbon':newer}},{provider:'unknown',providerInferred:true,model:'gemini-4-carbon',messageTimestamp:Date.parse('2026-12-01')}).input,4);
+assert.equal(resolveProfile({profiles:{'google::gemini-4-carbon-flex':legacy}},{provider:'custom',model:'google/gemini-4-carbon-flex'}).priceSource,'preset');
 assert.equal(resolveProfile({profiles:{'google::gemini-4-carbon-flex':legacy}},{provider:'custom',model:'google/gemini-4-carbon'}).priceSource,'preset');
 assert.equal(resolveProfile({profiles:{'custom::gemini-4-carbon':{...legacy,input:0,output:0,read:0}}},{provider:'custom',model:'gemini-4-carbon'}).input,0);
 assert.equal(resolveProfile({}, {provider:'google',model:'models/gemini-4-carbon',messageTimestamp:Date.parse('2026-12-01')}).input,4);
@@ -89,4 +89,31 @@ assert.equal(compute(proxyLong,resolveProfile({},proxyLong)).rates.input,4);
 const proxyDs={provider:'custom',model:'deepseek/deepseek-v4-pro',tokensPrompt:1000,tokensCompletion:100,messageTimestamp:Date.parse('2026-10-06T01:00:00Z')};
 assert.equal(compute(proxyDs,resolveProfile({},proxyDs)).rates.input,1.32);
 assert.equal(compute(proxyDs,resolveProfile({profiles:{'custom::deepseek/deepseek-v4-pro':legacy}},proxyDs)).rates.input,2);
-console.log('PASS: v3.2.2 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
+// Legacy official snapshots and explicitly automatic profiles follow both sides of the date boundary.
+const historicalCases=[
+  ['gemini-4-carbon','2026-12-01T00:00:00Z'],['gemini-4-argon','2026-12-01T00:00:00Z'],
+  ['gemini-3.6-flash','2027-01-01T00:00:00Z'],['gemini-3.7-flash','2027-01-01T00:00:00Z'],
+  ['gemini-3.8-flash','2027-01-01T00:00:00Z'],['claude-sonnet-5-5','2026-10-07T00:00:00Z'],
+  ['gpt-5.6-sol','2026-08-21T00:00:00Z'],
+];
+for(const [model,boundary] of historicalCases){
+  const end=Date.parse(boundary),times=[end-1,end];
+  const g={provider:'custom',model,tokensPrompt:1000,tokensCompletion:100,tokensCachedPrompt:10,tokensCacheWritePrompt:10};
+  const key='custom::'+model;
+  const snapshot=ts=>{const {input,read,write,output,currency,adjustment,cacheTtl}=resolveProfile({cacheTtl:'5m'}, {...g,messageTimestamp:ts});return {input,read,write,output,currency,adjustment,cacheTtl};};
+  for(const savedAt of times) for(const mode of [undefined,'preset','fixed']){
+    const saved=snapshot(savedAt);if(mode)saved.pricingMode=mode;
+    const config={profiles:{[key]:saved}},before=JSON.stringify(config);
+    for(const ts of times){
+      const p=resolveProfile(config,{...g,messageTimestamp:ts}),expected=mode==='fixed'?snapshot(savedAt):snapshot(ts);
+      for(const field of ['input','read','write','output','currency','adjustment']) assert.equal(p[field],expected[field],model+' '+mode+' '+field);
+      assert.equal(compute({...g,messageTimestamp:ts},p).total,compute({...g,messageTimestamp:ts},{...expected,priceSource:mode==='fixed'?'saved':'preset'}).total);
+    }
+    assert.equal(JSON.stringify(config),before);
+  }
+  const custom={...snapshot(times[0]),input:7};
+  assert.equal(resolveProfile({profiles:{[key]:custom}},{...g,messageTimestamp:times[1]}).input,7);
+}
+const expired={provider:'openai',model:'gpt-5.6-sol',messageTimestamp:Date.parse('2026-12-01')};
+assert.equal(resolveProfile({profiles:{'openai::gpt-5.6-sol':{input:4,read:.4,write:5,output:20,currency:'USD',adjustment:'subtract-both',cacheTtl:'30m'}}},expired).priceSource,'none');
+console.log('PASS: v3.2.3 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
