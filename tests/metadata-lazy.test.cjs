@@ -141,7 +141,9 @@ if (require.main === module) (async()=>{
   {
     const t=harness();const [a,ba]=t.message('a','gpt-5.6-sol',true);const [b,bb]=t.message('b','gpt-5.6-sol',true);
     const d=deferred();t.setResponder((url,options)=>url.includes('peek-prompt')?(JSON.parse(options.body).messageId==='a'?d.promise:{generationInfo:{model:'gpt-5.6-sol',provider:'openai',tokensPrompt:1000,tokensCompletion:200}}):[{id:'b',createdAt:'2026-08-23T01:00:00Z'}]);
-    const first=t.h.openReceipt(a,ba);await t.h.openReceipt(b,bb);d.reject(new Error('old peek failed'));await first;
+    const first=t.h.openReceipt(a,ba);await tick();
+    assert.equal(t.calls.filter(call=>call.url.includes('peek-prompt')).length,1,'old Peek must start before switching messages');
+    await t.h.openReceipt(b,bb);d.reject(new Error('old peek failed'));await first;
     assert.deepEqual(t.rendered.map(r=>r.m.id),['b']);assert.equal(t.errors.length,0);
     assert.equal(ba.getAttribute('aria-busy'),null);
   }
