@@ -143,7 +143,7 @@ function createTokenCostReceiptCalculator(defs){
     }
     const gpt54=/^gpt-5\.4(?:-\d|$)/.test(model);
     const gpt55=/^gpt-5\.5(?:-\d|$)/.test(model);
-    const gpt56=/^gpt-5\.6(?:$|-(?:sol(?:-pro)?|terra|luna)(?:-|$))/.test(model);
+    const gpt56=/^gpt-5\.6(?:$|-\d|-(?:sol(?:-pro)?|terra|luna)(?:-|$))/.test(model);
     if(provider==='openai'&&(gpt54||gpt55||gpt56)&&raw>272000){
       return {threshold:272000,input:2,read:2,write:gpt56?2:1,output:1.5};
     }
