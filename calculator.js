@@ -13,7 +13,7 @@ function createTokenCostReceiptCalculator(defs){
     return 'unknown';
   }
   const hasReasoningCount=g=>typeof g?.tokensReasoning==='number'&&Number.isFinite(g.tokensReasoning)&&g.tokensReasoning>=0;
-  const geminiModel=model=>String(model||'').toLowerCase().replace(/^google\//,'');
+  const geminiModel=model=>canonicalModel(model);
   const validCount=v=>Number.isSafeInteger(v)&&v>=0;
   function normalizeUsage(g){
     if(!g||typeof g.model!=='string'||!g.model.trim()||!validCount(g.tokensPrompt)||!validCount(g.tokensCompletion)) return null;
@@ -25,8 +25,10 @@ function createTokenCostReceiptCalculator(defs){
       tokensCacheWritePrompt:validCount(g.tokensCacheWritePrompt)?g.tokensCacheWritePrompt:0};
   }
   function canonicalModel(model){
-    return String(model||'').trim().toLowerCase().replace(/^~?(?:openai|anthropic|google|deepseek|z-ai|zhipu|moonshot)\//,'');
+    return String(model||'').trim().toLowerCase().replace(/^~?(?:openai|anthropic|google|deepseek|z-ai|zhipu|moonshot)\//,'').replace(/^models\/(?=gemini-)/,'');
   }
+  // Normalize known processing aliases for the official model's reference price only.
+  function pricingModel(model){return canonicalModel(model).replace(/-(?:flex|batch|fast|priority|deferred(?:-\d+s)?)(?=$)/i,'');}
   function directProvider(g){
     if(g.providerInferred) return false;
     const expected=inferProvider(canonicalModel(g.model));
@@ -39,23 +41,52 @@ function createTokenCostReceiptCalculator(defs){
   }
   function resolveProfile(cfg,g){
     const key=`${g.provider||''}::${g.model||''}`;
-    const matching=Object.entries(cfg.profiles||{}).find(([savedKey])=>{
-      const split=savedKey.indexOf('::');
-      return directProvider(g)&&split>=0&&savedKey.slice(0,split)===g.provider&&canonicalModel(savedKey.slice(split+2))===canonicalModel(g.model);
-    })?.[1];
-    const saved=cfg.profiles?.[key]||matching;
-    if(saved) return {key,...cfg,...saved,priceSource:'saved'};
-    if([cfg.input,cfg.read,cfg.write,cfg.output].some(v=>num(v)>0)) return {key,...cfg,priceSource:'legacy'};
-    const preset=directProvider(g)&&standardTier(g)?currentPreset(g):null;
-    if(preset) {
-      const p=effectivePreset(preset,g.messageTimestamp??Date.now());
-      const cacheTtl=p.write12h!=null?(cfg.cacheTtl==='12h'?'12h':'30m'):p.write1h!=null?(cfg.cacheTtl==='1h'?'1h':'5m'):cfg.cacheTtl;
-      return {key,...cfg,...p,cacheTtl,write:cacheTtl==='12h'&&p.write12h!=null?p.write12h:cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,priceSource:'preset'};
+    const profiles=cfg.profiles||{};
+    const saved=Object.prototype.hasOwnProperty.call(profiles,key)?profiles[key]:null;
+    if(saved&&typeof saved==='object') return {...cfg,...saved,key,priceSource:'saved'};
+    const model=canonicalModel(g.model);
+    const matches=Object.entries(profiles).flatMap(([profileKey,rate])=>{
+      const split=profileKey.indexOf('::');
+      if(!model||split<0||!rate||typeof rate!=='object'||canonicalModel(profileKey.slice(split+2))!==model) return [];
+      return [{profileKey,provider:profileKey.slice(0,split),raw:profileKey.slice(split+2),rate}];
+    });
+    const signature=({rate})=>JSON.stringify(['input','read','write','output'].map(k=>num(rate[k]??cfg[k])).concat(
+      String(rate.currency??cfg.currency??'USD').toUpperCase(),rate.adjustment??cfg.adjustment??'none',rate.cacheTtl??cfg.cacheTtl??'5m'));
+    const unique=entries=>entries.length&&entries.every(entry=>signature(entry)===signature(entries[0]))?entries[0]:null;
+    const use=(entry,priceSource)=>({...cfg,...entry.rate,key,priceSource,profileKey:entry.profileKey});
+    const same=matches.filter(entry=>entry.provider===(g.provider||''));
+    let profileConflict=false;
+    if(same.length){
+      const entry=unique(same);
+      if(entry) return use(entry,'saved');
+      profileConflict=true;
+    }else{
+      // Before v3.2.0 RP stored the provider inferred from the model name.
+      const unknown=g.providerInferred||!g.provider||g.provider==='unknown';
+      const legacy=matches.filter(entry=>unknown||entry.provider==='unknown'||entry.provider===''||
+        entry.provider===inferProvider(entry.raw)||entry.provider===inferProvider(model));
+      if(legacy.length){
+        // Do not silently pick between conflicting legacy rates.
+        const entry=unique(matches)&&unique(legacy);
+        if(entry) return use(entry,'saved-legacy');
+        profileConflict=true;
+      }
     }
-    return {key,...cfg,priceSource:'none'};
+    if(!profileConflict&&[cfg.input,cfg.read,cfg.write,cfg.output].some(v=>num(v)>0)) return {...cfg,key,priceSource:'legacy'};
+    // The model's official Standard rate is the default regardless of the route or requested tier.
+    const preset=currentPreset(g);
+    if(preset) {
+      const at=g.messageTimestamp??Date.now();
+      const dynamic=preset.dynamicPricing?deepSeekPricingAt(pricingModel(g.model),at):null;
+      const p=dynamic?{...preset,...dynamic}:preset;
+      const cacheTtl=p.write12h!=null?(cfg.cacheTtl==='12h'?'12h':'30m'):p.write1h!=null?(cfg.cacheTtl==='1h'?'1h':'5m'):cfg.cacheTtl;
+      return {...cfg,...p,key,cacheTtl,write:cacheTtl==='12h'&&p.write12h!=null?p.write12h:cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,
+        priceSource:'preset',referencePricing:!directProvider(g)||!standardTier(g),profileConflict};
+    }
+    return {...cfg,key,priceSource:'none',profileConflict};
   }
   function deepSeekModelId(value){
-    const model=String(value||'').toLowerCase().replace(/^deepseek\//,'');
+    const model=pricingModel(value);
     if(/^deepseek-flash(?:-|$)/.test(model)) return 'deepseek-v4.1-flash';
     if(/^deepseek-v4[.-]1-flash(?:-|$)/.test(model)||/^deepseek-v4\.1-flash(?:-|$)/.test(model)) return 'deepseek-v4.1-flash';
     if(/^deepseek-v4-flash(?:-|$)/.test(model)) return 'deepseek-v4-flash';
@@ -106,7 +137,7 @@ function createTokenCostReceiptCalculator(defs){
     return (!p.activeFrom||now>=Date.parse(p.activeFrom))&&(!p.activeUntil||now<Date.parse(p.activeUntil));
   }
   function currentPreset(g){
-    const model=canonicalModel(g.model);
+    const model=pricingModel(g.model);
     const at=g.messageTimestamp!=null&&Number.isFinite(Number(g.messageTimestamp))?Number(g.messageTimestamp):Date.now();
     const candidates=PRESETS.flatMap(p=>(p.modelIds||[p.modelId||p.id]).map(modelId=>({p,modelId})));
     const exact=candidates.find(({p,modelId})=>model===modelId&&presetIsActive(p,at));
@@ -152,12 +183,14 @@ function createTokenCostReceiptCalculator(defs){
   function compute(g,p){
     const raw=num(g.tokensPrompt), read=num(g.tokensCachedPrompt), write=num(g.tokensCacheWritePrompt);
     const out=num(g.tokensCompletion)+(g.geminiDirectApi===true&&hasReasoningCount(g)?g.tokensReasoning:0);
-    const deepSeekPricing=directProvider(g)&&standardTier(g)&&p.dynamicPricing&&(!p.priceSource||p.priceSource==='preset')?deepSeekPricingForUsage(g):null;
+    const auto=p.priceSource==='preset';
+    const deepSeekPricing=p.dynamicPricing&&(auto||(!p.priceSource&&directProvider(g)&&standardTier(g)))?deepSeekPricingForUsage(g):null;
     const effective=deepSeekPricing?{...p,...deepSeekPricing,adjustment:'subtract-read'}:p;
     let ordinary=raw;
     if(effective.adjustment==='subtract-read') ordinary=Math.max(0,raw-read);
     if(effective.adjustment==='subtract-both') ordinary=Math.max(0,raw-read-write);
-    const tier=tierFor(g,raw), factor=tier||{input:1,read:1,write:1,output:1};
+    const tierUsage=auto?{...g,model:pricingModel(g.model),provider:inferProvider(pricingModel(g.model)),providerInferred:false,serviceTier:null}:g;
+    const tier=tierFor(tierUsage,raw), factor=tier||{input:1,read:1,write:1,output:1};
     const rates={input:num(effective.input)*factor.input,read:num(effective.read)*factor.read,write:num(effective.write)*factor.write,output:num(effective.output)*factor.output};
     const parts={input:ordinary*rates.input/1e6,read:read*rates.read/1e6,write:write*rates.write/1e6,output:out*rates.output/1e6};
     return {raw,ordinary,read,write,out,rates,tier,deepSeekPricing,parts,total:Object.values(parts).reduce((a,b)=>a+b,0)};

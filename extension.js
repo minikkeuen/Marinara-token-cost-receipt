@@ -299,7 +299,9 @@
       ${c.tier?`<div class="tr-tier">장문 요금 적용: 요청 입력 ${c.tier.threshold.toLocaleString()}토큰 초과</div>`:''}
       ${Number(g.requestCount)>1?'<div class="tr-warn">여러 요청의 합산 사용량입니다. 요청별 장문 할증을 알 수 없어 기본 단가로 추정합니다.</div>':''}
       ${g.providerInferred?'<div class="tr-warn">화면 정보 기반 · 실제 공급자 및 추론 토큰 미확인</div>':''}
-      ${p.priceSource==='preset'?'<div class="tr-muted">저장된 공급자 기준 공식 Standard 프리셋 예상액 · 실제 청구 경로 미확인</div>':''}
+      ${p.priceSource==='preset'?`<div class="tr-muted">모델명 기준 공식 Standard 프리셋 예상액${p.referencePricing?' · 실제 공급자·처리 등급의 요금과 다를 수 있음':''}</div>`:''}
+      ${p.priceSource==='saved-legacy'?`<div class="tr-muted">기존 모델 단가 적용 · ${esc(p.profileKey)}</div>`:''}
+      ${p.profileConflict?'<div class="tr-warn">기존 저장 단가가 서로 달라 일치 모델의 공식 단가를 우선 표시합니다. 필요하면 이 연결의 단가를 저장하세요.</div>':''}
       ${p.priceSource==='preset'&&p.write12h!=null?'<div class="tr-muted">OpenAI 캐시 쓰기: '+esc(p.cacheTtl)+' 기준 · 실제 보관 시간 미확인</div>':''}
       ${g.alternateSwipe?'<div class="tr-warn">대체 응답의 실제 호출 시각은 미확인 · 원본 메시지 작성 시각 기준</div>':''}
       ${g.messageTimestampSource==='current-time-estimate'?'<div class="tr-warn">메시지 작성 시각 확인 실패 · 조회 시점의 현재 요금 기준 추정값입니다.</div>':''}
