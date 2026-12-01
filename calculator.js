@@ -49,7 +49,8 @@ function createTokenCostReceiptCalculator(defs){
     const preset=directProvider(g)&&standardTier(g)?currentPreset(g):null;
     if(preset) {
       const p=effectivePreset(preset,g.messageTimestamp??Date.now());
-      return {key,...cfg,...p,write:cfg.cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,priceSource:'preset'};
+      const cacheTtl=p.write12h!=null?(cfg.cacheTtl==='12h'?'12h':'30m'):p.write1h!=null?(cfg.cacheTtl==='1h'?'1h':'5m'):cfg.cacheTtl;
+      return {key,...cfg,...p,cacheTtl,write:cacheTtl==='12h'&&p.write12h!=null?p.write12h:cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,priceSource:'preset'};
     }
     return {key,...cfg,priceSource:'none'};
   }
@@ -66,6 +67,11 @@ function createTokenCostReceiptCalculator(defs){
     const day=beijing.getUTCDay();
     return day===0||day===6;
   }
+  // 2027 State Council holiday schedule; no inferred future dates or retroactive start date.
+  function isDeepSeekHolidayBeijing(timestamp){
+    const date=new Date(timestamp+8*60*60*1000).toISOString().slice(0,10);
+    return [['2027-01-01','2027-01-03'],['2027-02-05','2027-02-13'],['2027-04-03','2027-04-05'],['2027-05-01','2027-05-05'],['2027-06-09','2027-06-09'],['2027-09-15','2027-09-15'],['2027-10-01','2027-10-07']].some(([start,end])=>date>=start&&date<=end);
+  }
   function deepSeekPricingAt(modelOrId,now=Date.now()){
     let id=DEEPSEEK_V4_RATES[modelOrId]?modelOrId:deepSeekModelId(modelOrId);
     if(!id) return null;
@@ -74,6 +80,9 @@ function createTokenCostReceiptCalculator(defs){
     if(id==='deepseek-v4-flash'&&timestamp>=DEEPSEEK_V41_FLASH_START) id='deepseek-v4.1-flash';
     if(id!=='deepseek-v4.1-flash'&&timestamp<DEEPSEEK_V4_TIER_START){
       return {id,period:'legacy',historical:true,weekend:false,...DEEPSEEK_V4_LEGACY_RATES[id]};
+    }
+    if(isDeepSeekHolidayBeijing(timestamp)){
+      return {id,period:'off-peak',historical:false,weekend:isDeepSeekWeekendBeijing(timestamp),holiday:true,...DEEPSEEK_V4_RATES[id].offPeak};
     }
     if(timestamp>=DEEPSEEK_WEEKEND_RULE_START&&isDeepSeekWeekendBeijing(timestamp)){
       return {id,period:'off-peak',historical:false,weekend:true,...DEEPSEEK_V4_RATES[id].offPeak};
@@ -103,9 +112,12 @@ function createTokenCostReceiptCalculator(defs){
     const exact=candidates.find(({p,modelId})=>model===modelId&&presetIsActive(p,at));
     if(exact) return exact.p;
     // This newly listed model must not fall through to the pre-existing GPT-6 Astra fallback.
+    // Match named model families and dated aliases before broad legacy fallbacks.
+    if(/^gpt-5\.6(?:-sol(?:-|$)|-\d|$)/.test(model)) return PRESETS.find(p=>p.modelIds?.includes('gpt-5.6-sol')&&presetIsActive(p,at))||null;
+    if(/^gpt-6-sol(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-6-sol')||null;
     if(/^gpt-6-luna(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-6-luna')||null;
     if(/^gpt-6(?:\.0)?(?:-astra)?(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-6-astra')||null;
-    if(/^gpt-5\.6(?:-\d|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-5.6-sol')||null;
+    if(/^claude-sonnet-5-5(?:-|$)/.test(model)) return PRESETS.find(p=>(p.modelIds||[p.id]).includes('claude-sonnet-5-5')&&presetIsActive(p,at))||null;
     if(/^gemini-3\.1-pro(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gemini-3.1-pro-preview')||null;
     return candidates.sort((a,b)=>b.modelId.length-a.modelId.length).find(({p,modelId})=>{
       if(!presetIsActive(p,at)||!model.startsWith(`${modelId}-`)) return false;
@@ -122,7 +134,7 @@ function createTokenCostReceiptCalculator(defs){
     if(provider==='google'&&/^gemini-3\.1-pro(?:-preview)?(?:-|$)/.test(model)&&raw>200000){
       return {threshold:200000,input:2,read:2,write:1,output:1.5};
     }
-    const gpt6=/^(?:gpt-6(?:\.0)?(?:-astra)?|gpt-6\.1-(?:sol|terra))(?:-|$)/.test(model);
+    const gpt6=/^(?:gpt-6(?:\.0)?(?:-(?:astra|sol|luna))?|gpt-6\.1-(?:sol|terra)|gpt-6\.2-(?:astra|sol))(?:-|$)/.test(model);
     if(provider==='openai'&&gpt6&&raw>272000){
       return {threshold:272000,input:2,read:2,write:2,output:1.5};
     }

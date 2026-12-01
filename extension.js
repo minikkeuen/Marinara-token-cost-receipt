@@ -300,30 +300,34 @@
       ${Number(g.requestCount)>1?'<div class="tr-warn">여러 요청의 합산 사용량입니다. 요청별 장문 할증을 알 수 없어 기본 단가로 추정합니다.</div>':''}
       ${g.providerInferred?'<div class="tr-warn">화면 정보 기반 · 실제 공급자 및 추론 토큰 미확인</div>':''}
       ${p.priceSource==='preset'?'<div class="tr-muted">저장된 공급자 기준 공식 Standard 프리셋 예상액 · 실제 청구 경로 미확인</div>':''}
+      ${p.priceSource==='preset'&&p.write12h!=null?'<div class="tr-muted">OpenAI 캐시 쓰기: '+esc(p.cacheTtl)+' 기준 · 실제 보관 시간 미확인</div>':''}
       ${g.alternateSwipe?'<div class="tr-warn">대체 응답의 실제 호출 시각은 미확인 · 원본 메시지 작성 시각 기준</div>':''}
       ${g.messageTimestampSource==='current-time-estimate'?'<div class="tr-warn">메시지 작성 시각 확인 실패 · 조회 시점의 현재 요금 기준 추정값입니다.</div>':''}
-      ${c.deepSeekPricing?`<div class="tr-tier">${c.deepSeekPricing.period==='legacy'?'DeepSeek 인상 전 요금 적용 · 2026-08-17 00:00 BJT 이전':c.deepSeekPricing.weekend?'DeepSeek 오프피크 요금 적용 · 베이징 주말':`DeepSeek ${c.deepSeekPricing.period==='peak'?'피크':'오프피크'} 요금 적용 · KST ${c.deepSeekPricing.period==='peak'?'10:00–13:00 / 15:00–19:00':'그 외 시간'}`}</div>`:''}
+      ${c.deepSeekPricing?`<div class="tr-tier">${c.deepSeekPricing.period==='legacy'?'DeepSeek 인상 전 요금 적용 · 2026-08-17 00:00 BJT 이전':c.deepSeekPricing.holiday?'DeepSeek 오프피크 요금 적용 · 중국 공휴일':c.deepSeekPricing.weekend?'DeepSeek 오프피크 요금 적용 · 베이징 주말':`DeepSeek ${c.deepSeekPricing.period==='peak'?'피크':'오프피크'} 요금 적용 · KST ${c.deepSeekPricing.period==='peak'?'10:00–13:00 / 15:00–19:00':'그 외 시간'}`}</div>`:''}
       ${configured&&supportsFx(currency)?`<div class="tr-row"><span>현재 환율 원화 예상액</span><b>${won(c.total,currency)}</b></div><div class="tr-muted">${esc(currency)} 1 = ₩${num(fx?.rate).toLocaleString('ko-KR')} · 기준 ${esc(fx?.marketDate||'')} · 갱신 ${esc(fxTime(currency))}</div>${fx?.error?`<div class="tr-warn">환율 갱신 실패: ${esc(fx.error)}</div>`:''}`:''}
       ${configured?'':'<div class="tr-warn">단가를 확인할 수 없습니다. 실제 공급자 가격표를 아래에 입력하세요.</div>'}
       <div class="tr-muted">기록된 input: ${c.raw.toLocaleString()} · 메시지 ${esc(m.id||'')}</div>
-      <details><summary>이 모델 단가 설정 (1M 토큰당)</summary><div class="tr-preset"><label>모델 단가 프리셋<select name="preset">${presetOptions}</select></label><button data-act="load-preset">값 불러오기</button></div><label data-field="cache-ttl">Claude 캐시 쓰기 TTL<select name="cacheTtl"><option value="5m" ${p.cacheTtl!=='1h'?'selected':''}>5분</option><option value="1h" ${p.cacheTtl==='1h'?'selected':''}>1시간</option></select></label><div class="tr-muted" data-field="cache-ttl-note">실제 TTL은 Marinara의 Anthropic 연결 설정에서 별도로 선택합니다.</div><div class="tr-grid">
+      <details><summary>이 모델 단가 설정 (1M 토큰당)</summary><div class="tr-preset"><label>모델 단가 프리셋<select name="preset">${presetOptions}</select></label><button data-act="load-preset">값 불러오기</button></div><label data-field="cache-ttl">캐시 쓰기 TTL<select name="cacheTtl"><option value="5m" ${!['1h','30m','12h'].includes(p.cacheTtl)?'selected':''}>5분 (Claude/Kimi)</option><option value="1h" ${p.cacheTtl==='1h'?'selected':''}>1시간 (Claude/Kimi)</option><option value="30m" ${p.cacheTtl==='30m'?'selected':''}>30분 (OpenAI)</option><option value="12h" ${p.cacheTtl==='12h'?'selected':''}>12시간 (OpenAI Responses)</option></select></label><div class="tr-muted" data-field="cache-ttl-note">실제 연결의 캐시 보관 시간과 맞춰 선택하세요. 이 설정은 비용 계산용이며 API 설정을 변경하지 않습니다.</div><div class="tr-grid">
       <label>일반 입력<input name="input" type="number" step="any" value="${num(p.input)}"></label><label>캐시 읽기<input name="read" type="number" step="any" value="${num(p.read)}"></label>
       <label>캐시 쓰기<input name="write" type="number" step="any" value="${num(p.write)}"></label><label>출력 (추론 포함)<input name="output" type="number" step="any" value="${num(p.output)}"></label></div>
       <label>통화<select name="currency"><option value="USD" ${currency==='USD'?'selected':''}>USD (미국 달러)</option><option value="CNY" ${currency==='CNY'?'selected':''}>CNY (중국 위안화)</option></select></label><label>API input 포함 관계<select name="adjustment"><option value="none" ${p.adjustment==='none'?'selected':''}>그대로 과금 (차감 없음)</option><option value="subtract-read" ${p.adjustment==='subtract-read'?'selected':''}>cache read를 input에서 차감</option><option value="subtract-both" ${p.adjustment==='subtract-both'?'selected':''}>cache read + write를 input에서 차감</option></select></label>
       <button data-act="save">저장·재계산</button> ${supportsFx(currency)?'<button data-act="fx">현재 환율 갱신</button>':''}</details>`;
     const selectedPreset=()=>PRESETS.find(item=>item.id===body.querySelector('[name=preset]').value);
     const syncCacheTtlVisibility=()=>{
-      const preset=selectedPreset(), visible=String(g.provider||'').toLowerCase()==='anthropic'||preset?.write1h!=null;
+      const preset=selectedPreset(), visible=String(g.provider||'').toLowerCase()==='anthropic'||preset?.write1h!=null||preset?.write12h!=null;
       for(const element of body.querySelectorAll('[data-field^=cache-ttl]')) element.hidden=!visible;
     };
     const syncPresetWrite=()=>{
       const preset=effectivePreset(selectedPreset(),g.messageTimestamp??Date.now());
       if(!preset) return;
-      body.querySelector('[name=write]').value=String(body.querySelector('[name=cacheTtl]').value==='1h'&&preset.write1h!=null?preset.write1h:preset.write);
+      const select=body.querySelector('[name=cacheTtl]');
+      if(preset.write12h!=null&&!['30m','12h'].includes(select.value)) select.value='30m';
+      if(preset.write1h!=null&&!['5m','1h'].includes(select.value)) select.value='5m';
+      body.querySelector('[name=write]').value=String(select.value==='12h'&&preset.write12h!=null?preset.write12h:select.value==='1h'&&preset.write1h!=null?preset.write1h:preset.write);
     };
     body.querySelector('[name=preset]').addEventListener('change',syncCacheTtlVisibility);
     body.querySelector('[name=cacheTtl]').addEventListener('change',()=>{
-      if(selectedPreset()?.write1h!=null) syncPresetWrite();
+      if(selectedPreset()?.write1h!=null||selectedPreset()?.write12h!=null) syncPresetWrite();
     });
     syncCacheTtlVisibility();
     body.querySelector('[data-act=load-preset]').addEventListener('click',()=>{

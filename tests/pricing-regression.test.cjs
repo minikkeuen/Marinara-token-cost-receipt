@@ -28,4 +28,21 @@ assert.equal(deepSeekPricingAt('deepseek-v4-flash',Date.parse('2026-09-10T03:59:
 assert.equal(deepSeekPricingAt('deepseek-v4-flash',Date.parse('2026-09-10T04:00:00Z')).input,.15);
 assert.equal(deepSeekPricingAt('deepseek-v4-pro',Date.parse('2026-10-06T01:00:00Z')).input,1.32);
 for(const model of ['glm-4.7','gpt-5.4-pro','gpt-5.5-pro'])assert.equal(currentPreset({model}),null);
-console.log('PASS: v3.1.0 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
+const at=(model,date)=>currentPreset({model,messageTimestamp:Date.parse(date)});
+for(const model of ['gpt-5.6-sol','gpt-5.6','gpt-5.6-sol-2026-08-01']){
+  assert.equal(at(model,'2026-08-20T23:59:59Z').input,5);
+  assert.equal(at(model,'2026-08-21T00:00:00Z').input,4);
+  assert.equal(at(model,'2026-12-01T00:00:00Z'),null);
+}
+assert.equal(at('claude-sonnet-5-5','2026-10-06T23:59:59Z').read,.2);
+assert.equal(at('claude-sonnet-5-5-2026-09-28','2026-10-07T00:00:00Z').read,.1);
+assert.equal(at('claude-sonnet-5','2026-12-01').read,.2);
+assert.equal(currentPreset({model:'gpt-6-sol-2026-10-01'}).id,'gpt-6-sol');
+assert.equal(currentPreset({model:'gemini-4-neon'}).read,.15);
+assert.equal(resolveProfile({cacheTtl:'1h'},{provider:'openai',model:'gpt-6.2-astra'}).write,10);
+assert.equal(resolveProfile({cacheTtl:'12h'},{provider:'openai',model:'gpt-6.2-astra'}).write,20);
+assert.equal(resolveProfile({profiles:{'openai::gpt-5.6-sol':{input:4,read:.4,write:5,output:20}}},{provider:'openai',model:'gpt-5.6-sol',messageTimestamp:Date.parse('2026-12-01')}).input,4);
+assert.equal(deepSeekPricingAt('deepseek-v4-pro',Date.parse('2027-01-01T01:00:00Z')).input,.66);
+assert.equal(deepSeekPricingAt('deepseek-v4-pro',Date.parse('2027-01-04T01:00:00Z')).input,1.32);
+assert.equal(deepSeekPricingAt('deepseek-v4-pro',Date.parse('2027-06-09T01:00:00Z')).holiday,true);
+console.log('PASS: v3.2.1 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
