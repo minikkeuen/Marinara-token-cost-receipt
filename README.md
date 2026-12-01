@@ -27,7 +27,7 @@ The receipt shows regular input, cache reads, cache writes, output (including su
 
 ![Message receipt example](Images/receipt-example.png)
 
-Saved model rates take precedence, including unambiguous rates saved under another provider for the same model. Otherwise a matching official Standard API preset is applied automatically by model name, regardless of provider or requested service tier. This is a reference estimate for intermediary or discounted routes. Models without a known rate use the existing zero-cost display until a rate is set.
+Saved model rates take precedence, including unambiguous legacy rates. Otherwise a matching official Standard API preset is applied automatically by model name, regardless of provider or requested service tier. This is a reference estimate for intermediary or discounted routes. Only models without a known applicable price show `—`.
 
 ## 3. Set model rates
 
@@ -44,7 +44,7 @@ No manual setup is needed if the automatic preset matches your billing arrangeme
 
 ![Model price settings](Images/cost-setting.png)
 
-Saved rates, including loaded-and-saved presets, are fixed until you change them. New presets and promotion expiry do not overwrite them. Exact provider/model rates win; a single unambiguous saved rate for the same model is reused without rewriting storage. Conflicting legacy rates fall back to the official model preset instead of choosing arbitrarily. Saved rates for suffixed aliases such as `-flex` remain separate from the base model.
+Loading and saving an unchanged matching official preset follows the message-date rate automatically; editing the rate fields saves a fixed custom rate. Existing unmarked profiles that exactly match all rate fields, currency and adjustment of a known dated model preset are interpreted as automatic, without rewriting storage. Other saved rates stay fixed. To keep an identical official rate fixed, edit a rate field before saving; to restore automatic pricing, load the matching preset again and save. Exact provider/model rates win; unambiguous legacy model-inferred or unknown-provider rates can be reused without rewriting storage. Conflicting legacy rates fall back to the official model preset instead of choosing arbitrarily. Saved rates for suffixed aliases such as `-flex` remain separate from the base model.
 
 | Input adjustment | When to use |
 | --- | --- |
