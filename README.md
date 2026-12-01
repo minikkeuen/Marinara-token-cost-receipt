@@ -1,6 +1,8 @@
 # Marinara Token Cost Receipt
 
-Marinara Engine personal extension showing per-message token usage and estimated text API cost. Latest version: **v3.1.0**.
+Marinara Engine personal extension showing per-message token usage and estimated text API cost. Latest version: **v3.2.0**.
+
+Supports official Marinara Engine 2.5.3 without Engine changes. Receipts use stored message usage first, with lazy 15-second per-chat caching and optional legacy fallbacks. Costs are estimates, not billing records.
 
 ## Installation
 

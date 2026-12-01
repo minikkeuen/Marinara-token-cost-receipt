@@ -68,7 +68,7 @@
   if (!root) return;
   root.innerHTML = `<div class="tr-head"><span>메시지 영수증</span><button type="button" class="tr-icon-btn" data-act="help" title="사용법" aria-label="사용법" aria-pressed="false">?</button><button type="button" class="tr-icon-btn" data-act="settings" title="조회 방식 설정" aria-label="조회 방식 설정" aria-pressed="false">⚙</button><button type="button" class="tr-icon-btn" data-act="close" title="닫기" aria-label="닫기">×</button></div><div class="tr-body"><div class="tr-muted">메시지의 영수증 아이콘을 눌러 주세요.</div></div>`;
   const body = root.querySelector('.tr-body');
-  const defaults = { currency:'USD', input:0, read:0, write:0, output:0, adjustment:'none', cacheTtl:'5m', profiles:{}, fx:null, sources:{rpScreen:true,rpPeekFallback:false,conversationPeek:true} };
+  const defaults = { currency:'USD', input:0, read:0, write:0, output:0, adjustment:'none', cacheTtl:'5m', profiles:{}, fx:null, sources:{metadata:true,rpScreen:true,rpPeekFallback:false,conversationPeek:true} };
   const CHAT_MESSAGES_TTL = 15 * 1000;
   const FX_TTL = 6 * 60 * 60 * 1000;
   const { PRESET_GROUPS, PRESETS, DEEPSEEK_V4_RATES, DEEPSEEK_V4_LEGACY_RATES, DEEPSEEK_V4_TIER_START, DEEPSEEK_WEEKEND_RULE_START, DEEPSEEK_V41_FLASH_START } = createTokenCostReceiptPresetDefinitions();
@@ -158,7 +158,7 @@
     if(cache?.promise) return cache.promise;
     // Empty/missing metadata and failed attempts also observe the TTL.
     if(cache&&Date.now()-cache.loadedAt<CHAT_MESSAGES_TTL) return cache;
-    cache={chatId,loadedAt:0,byId:new Map(),promise:null};
+    cache={chatId,loadedAt:0,byId:new Map(),invalidated:new Set(),peeks:new Map(),promise:null};
     chatMessageCaches.set(chatId,cache);
     cache.promise=(async()=>{
       try{
@@ -173,9 +173,12 @@
             provider:generationInfo.provider,model:generationInfo.model,
             tokensPrompt:generationInfo.tokensPrompt,tokensCompletion:generationInfo.tokensCompletion,
             tokensCachedPrompt:generationInfo.tokensCachedPrompt,tokensReasoning:generationInfo.tokensReasoning,
+            tokensCacheWritePrompt:generationInfo.tokensCacheWritePrompt,
+            tokensLastRequestInput:generationInfo.tokensLastRequestInput,requestCount:generationInfo.requestCount,
+            serviceTier:generationInfo.serviceTier,
           }:null;
           if(timestamp==null&&!generation) continue;
-          cache.byId.set(String(message.id),{createdAt:timestamp==null?null:String(message.createdAt),timestamp,generation});
+          cache.byId.set(String(message.id),{createdAt:timestamp==null?null:String(message.createdAt),timestamp,generation,activeSwipeIndex:message.activeSwipeIndex});
         }
       }catch{
         // Retry on a later click after the TTL, never immediately for a missing ID.
@@ -213,45 +216,50 @@
   function applyCachedMetadataToDom(cache){
     if(!cache||currentChatId()!==cache.chatId) return;
     for(const message of document.querySelectorAll('[data-message-id]')){
-      const meta=cache.byId.get(String(message.getAttribute('data-message-id')||''));
+      const id=String(message.getAttribute('data-message-id')||'');
+      const meta=cache.invalidated?.has(id)?null:cache.byId.get(id);
       if(meta) applyCreatedAtToMessage(message,meta,cache.chatId);
     }
   }
-  async function createdAtForMessage(messageElement,context){
-    if(!(messageElement instanceof Element)) return null;
-    const cachedTimestamp=parseAbsoluteTimestamp(messageElement.dataset.tokenReceiptCreatedAt)??parseAbsoluteTimestamp(messageElement.dataset.tokenReceiptTimestamp);
-    if(cachedTimestamp!=null&&messageElement.dataset.tokenReceiptChatId===context.chatId
-      &&messageElement.dataset.tokenReceiptMessageId===context.messageId) return {createdAt:messageElement.dataset.tokenReceiptCreatedAt||new Date(cachedTimestamp).toISOString(),timestamp:cachedTimestamp};
-    const cache=await loadChatMessageMetadata(context.chatId);
-    if(!receiptContextIsCurrent(context)) return null;
-    applyCachedMetadataToDom(cache);
-    const meta=cache?.byId.get(String(context.messageId));
-    return meta?.timestamp!=null?meta:null;
-  }
   const hasReasoningCount=g=>typeof g?.tokensReasoning==='number'&&Number.isFinite(g.tokensReasoning)&&g.tokensReasoning>=0;
   const geminiModel=model=>String(model||'').toLowerCase().replace(/^google\//,'');
-  async function completeGeminiUsage(usage,source,context){
-    if(!geminiModel(usage.model).startsWith('gemini-')) return;
-    // Preserve the original provider before the existing model-name fallback.
-    if(source==='peek'&&usage.generationProvider&&usage.generationProvider!=='unknown'){
-      if(usage.generationProvider!=='google'||hasReasoningCount(usage)) return;
-    }
-    const cache=await loadChatMessageMetadata(context.chatId);
-    if(!receiptContextIsCurrent(context)) return;
-    const generation=cache?.byId.get(String(context.messageId))?.generation;
-    if(generation?.provider!=='google'||!hasReasoningCount(generation)
-      ||geminiModel(generation.model)!==geminiModel(usage.model)) return;
-    // Cached metadata must describe the displayed usage, not an earlier swipe/response.
-    if(generation.tokensCompletion!==usage.tokensCompletion||generation.tokensPrompt!==usage.tokensPrompt
-      ||num(generation.tokensCachedPrompt)!==num(usage.tokensCachedPrompt)) return;
-    usage.geminiDirectApi=true;
-    usage.tokensReasoning=generation.tokensReasoning;
+  const validCount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+  function normalizeUsage(g){
+    if(!g||typeof g.model!=='string'||!g.model.trim()||!validCount(g.tokensPrompt)||!validCount(g.tokensCompletion)) return null;
+    const generationProvider=typeof g.provider==='string'&&g.provider?g.provider:'unknown';
+    return {...g,provider:generationProvider,generationProvider,
+      geminiDirectApi:generationProvider==='google'&&geminiModel(g.model).startsWith('gemini-'),
+      tokensCachedPrompt:validCount(g.tokensCachedPrompt)?g.tokensCachedPrompt:0,
+      tokensCacheWritePrompt:validCount(g.tokensCacheWritePrompt)?g.tokensCacheWritePrompt:0};
+  }
+  function visibleSwipe(messageElement){
+    const input=messageElement.querySelector('.mari-message-swipes input');
+    const value=input?.value;
+    return typeof value==='string'&&/^\d+$/.test(value)&&Number(value)>0?Number(value)-1:null;
+  }
+  function messageRevision(messageElement){
+    const screen=usageFromScreen(messageElement);
+    return JSON.stringify([visibleSwipe(messageElement),messageElement.getAttribute('aria-busy'),
+      screen?.model,screen?.tokensPrompt,screen?.tokensCompletion,screen?.tokensCachedPrompt,screen?.tokensCacheWritePrompt]);
+  }
+  function metadataFor(cache,context,screen){
+    if(!cache||cache.invalidated.has(context.messageId)) return null;
+    const meta=cache.byId.get(context.messageId);
+    if(!meta) return null;
+    const swipe=visibleSwipe(context.messageElement);
+    if(swipe!==null&&Number.isInteger(meta.activeSwipeIndex)&&swipe!==meta.activeSwipeIndex) return null;
+    const g=normalizeUsage(meta.generation);
+    // On RP, visible counters provide independent evidence that the selected response has not changed.
+    if(g&&screen&&(canonicalModel(g.model)!==canonicalModel(screen.model)||
+       g.tokensPrompt!==screen.tokensPrompt||g.tokensCompletion!==screen.tokensCompletion||
+       g.tokensCachedPrompt!==screen.tokensCachedPrompt||g.tokensCacheWritePrompt!==screen.tokensCacheWritePrompt)) return null;
+    return meta;
   }
   function receiptContextIsCurrent(context){
     return receiptContext===context&&!root.hidden&&anchorButton===context.button
       &&context.button.isConnected&&context.messageElement.isConnected
       &&context.messageElement.getAttribute('data-message-id')===context.messageId
-      &&currentChatId()===context.chatId;
+      &&currentChatId()===context.chatId&&messageRevision(context.messageElement)===context.revision;
   }
   function usageFromScreen(messageElement){
     const label=[...messageElement.querySelectorAll('[title]')]
@@ -264,16 +272,36 @@
     const tokensCompletion=parseTokenNumber(tokenMatch?.[2]);
     if(!model||tokensPrompt==null||tokensCompletion==null) return null;
     return {
-      provider:inferProvider(model), model,
+      provider:inferProvider(model), providerInferred:true, model,
       tokensPrompt, tokensCompletion,
       tokensCachedPrompt:parseTokenNumber(label.match(/cache\s+hit\s+([\d,.]+)/i)?.[1])||0,
       tokensCacheWritePrompt:parseTokenNumber(label.match(/cache\s+write\s+([\d,.]+)/i)?.[1])||0,
     };
   }
+  function canonicalModel(model){
+    return String(model||'').trim().toLowerCase().replace(/^~?(?:openai|anthropic|google|deepseek|z-ai|zhipu|moonshot)\//,'');
+  }
+  function directProvider(g){
+    if(g.providerInferred) return false;
+    const expected=inferProvider(canonicalModel(g.model));
+    const actual=g.generationProvider||g.provider;
+    return expected!=='unknown'&&(actual===expected||(expected==='zhipu'&&actual==='zai'));
+  }
   function profileFor(g){
     const key=`${g.provider||''}::${g.model||''}`;
-    const byModel=Object.entries(cfg.profiles||{}).find(([savedKey])=>savedKey.endsWith(`::${g.model||''}`))?.[1];
-    return { key, ...cfg, ...(cfg.profiles[key]||byModel||{}) };
+    const matching=Object.entries(cfg.profiles||{}).find(([savedKey])=>{
+      const split=savedKey.indexOf('::');
+      return split>=0&&savedKey.slice(0,split)===g.provider&&canonicalModel(savedKey.slice(split+2))===canonicalModel(g.model);
+    })?.[1];
+    const saved=cfg.profiles?.[key]||matching;
+    if(saved) return {key,...cfg,...saved,priceSource:'saved'};
+    if([cfg.input,cfg.read,cfg.write,cfg.output].some(v=>num(v)>0)) return {key,...cfg,priceSource:'legacy'};
+    const preset=directProvider(g)&&(!g.serviceTier||['auto','default','standard'].includes(g.serviceTier))?currentPreset(g):null;
+    if(preset) {
+      const p=effectivePreset(preset,g.messageTimestamp??Date.now());
+      return {key,...cfg,...p,write:cfg.cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,priceSource:'preset'};
+    }
+    return {key,...cfg,priceSource:'none'};
   }
   function deepSeekModelId(value){
     const model=String(value||'').toLowerCase().replace(/^deepseek\//,'');
@@ -307,7 +335,7 @@
   function deepSeekPricingForUsage(g){
     const id=deepSeekModelId(g.model);
     if(!id) return null;
-    if(Number.isFinite(Number(g.messageTimestamp))) return deepSeekPricingAt(id,Number(g.messageTimestamp));
+    if(g.messageTimestamp!=null&&Number.isFinite(Number(g.messageTimestamp))) return deepSeekPricingAt(id,Number(g.messageTimestamp));
     return null;
   }
   function effectivePreset(p,now=Date.now()){
@@ -319,9 +347,10 @@
     return (!p.activeFrom||now>=Date.parse(p.activeFrom))&&(!p.activeUntil||now<Date.parse(p.activeUntil));
   }
   function currentPreset(g){
-    const model=String(g.model||'').toLowerCase().replace(/^(?:openai|anthropic|google)\//,'');
+    const model=canonicalModel(g.model);
+    const at=g.messageTimestamp!=null&&Number.isFinite(Number(g.messageTimestamp))?Number(g.messageTimestamp):Date.now();
     const candidates=PRESETS.flatMap(p=>(p.modelIds||[p.modelId||p.id]).map(modelId=>({p,modelId})));
-    const exact=candidates.find(({p,modelId})=>model===modelId&&presetIsActive(p));
+    const exact=candidates.find(({p,modelId})=>model===modelId&&presetIsActive(p,at));
     if(exact) return exact.p;
     // This newly listed model must not fall through to the pre-existing GPT-6 Astra fallback.
     if(/^gpt-6-luna(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-6-luna')||null;
@@ -329,14 +358,17 @@
     if(/^gpt-5\.6(?:-\d|$)/.test(model)) return PRESETS.find(p=>p.id==='gpt-5.6-sol')||null;
     if(/^gemini-3\.1-pro(?:-|$)/.test(model)) return PRESETS.find(p=>p.id==='gemini-3.1-pro-preview')||null;
     return candidates.sort((a,b)=>b.modelId.length-a.modelId.length).find(({p,modelId})=>{
-      if(!presetIsActive(p)||!model.startsWith(`${modelId}-`)) return false;
+      if(!presetIsActive(p,at)||!model.startsWith(`${modelId}-`)) return false;
       if(p.id==='gpt-5.4'&&/^gpt-5\.4-(?:mini|nano|pro)(?:-|$)/.test(model)) return false;
       if(p.id==='gpt-5.5'&&/^gpt-5\.5-pro(?:-|$)/.test(model)) return false;
       return true;
     })?.p||null;
   }
   function tierFor(g,raw){
-    const provider=String(g.provider||'').toLowerCase(), model=String(g.model||'').toLowerCase().replace(/^openai\//,'');
+    const provider=String(g.provider||'').toLowerCase(), model=canonicalModel(g.model);
+    if(g.providerInferred||Number(g.requestCount)>1) return null;
+    if(typeof g.tokensLastRequestInput==='number'&&Number.isFinite(g.tokensLastRequestInput)&&g.tokensLastRequestInput>=0) raw=g.tokensLastRequestInput;
+    else if(provider==='anthropic') raw+=num(g.tokensCachedPrompt)+num(g.tokensCacheWritePrompt);
     if(provider==='google'&&/^gemini-3\.1-pro(?:-preview)?(?:-|$)/.test(model)&&raw>200000){
       return {threshold:200000,input:2,read:2,write:1,output:1.5};
     }
@@ -358,7 +390,7 @@
   function compute(g,p){
     const raw=num(g.tokensPrompt), read=num(g.tokensCachedPrompt), write=num(g.tokensCacheWritePrompt);
     const out=num(g.tokensCompletion)+(g.geminiDirectApi===true&&hasReasoningCount(g)?g.tokensReasoning:0);
-    const deepSeekPricing=deepSeekPricingForUsage(g);
+    const deepSeekPricing=directProvider(g)&&p.dynamicPricing&&(!p.priceSource||p.priceSource==='preset')?deepSeekPricingForUsage(g):null;
     const effective=deepSeekPricing?{...p,...deepSeekPricing,adjustment:'subtract-read'}:p;
     let ordinary=raw;
     if(effective.adjustment==='subtract-read') ordinary=Math.max(0,raw-read);
@@ -391,20 +423,24 @@
   }
   function render(m,g,source){
     setPanelView('receipt');
-    const p=profileFor(g), currency=profileCurrency(p), fx=fxFor(currency), c=compute(g,p), configured=[p.input,p.read,p.write,p.output].some(x=>num(x)>0);
+    const p=profileFor(g), currency=profileCurrency(p), fx=fxFor(currency), c=compute(g,p), configured=p.priceSource!=='none';
+    const moneyOrUnknown=v=>configured?money(v,currency):'—';
     const suggested=currentPreset(g);
-    const presetOptions=PRESET_GROUPS.map(group=>`<optgroup label="${esc(group.label)}">${group.items.filter(item=>presetIsActive(item)).map(item=>`<option value="${esc(item.id)}" ${suggested?.id===item.id?'selected':''}>${esc(item.label)}${suggested?.id===item.id?' (현재 모델)':''}</option>`).join('')}</optgroup>`).join('');
+    const presetOptions=PRESET_GROUPS.map(group=>`<optgroup label="${esc(group.label)}">${group.items.filter(item=>presetIsActive(item)||item.id===suggested?.id).map(item=>`<option value="${esc(item.id)}" ${suggested?.id===item.id?'selected':''}>${esc(item.label)}${suggested?.id===item.id?' (현재 모델)':''}</option>`).join('')}</optgroup>`).join('');
     body.innerHTML=`<div class="tr-title">${esc(g.provider||'unknown')} · ${esc(g.model||'unknown model')}</div>
-      <div class="tr-row tr-usage"><span>일반 입력</span><span class="tr-tokens">${c.ordinary.toLocaleString()} tok</span><b>${money(c.parts.input,currency)}</b></div>
-      <div class="tr-row tr-usage"><span>캐시 읽기(hit)</span><span class="tr-tokens">${c.read.toLocaleString()} tok</span><b>${money(c.parts.read,currency)}</b></div>
-      <div class="tr-row tr-usage"><span>캐시 쓰기(created)${String(g.provider||'').toLowerCase()==='anthropic'||String(g.model||'').toLowerCase().includes('claude-')?` · ${p.cacheTtl==='1h'?'1h':'5m'}`:''}</span><span class="tr-tokens">${c.write.toLocaleString()} tok</span><b>${money(c.parts.write,currency)}</b></div>
-      <div class="tr-row tr-usage"><span>출력 (추론 포함)</span><span class="tr-tokens">${c.out.toLocaleString()} tok</span><b>${money(c.parts.output,currency)}</b></div>
-      <div class="tr-row tr-total"><span>턴 합계</span><span>${money(c.total,currency)}</span></div>
-      ${c.tier?`<div class="tr-tier">장문 요금 적용: 입력 ${c.raw.toLocaleString()} &gt; ${c.tier.threshold.toLocaleString()}토큰</div>`:''}
+      <div class="tr-row tr-usage"><span>일반 입력</span><span class="tr-tokens">${c.ordinary.toLocaleString()} tok</span><b>${moneyOrUnknown(c.parts.input)}</b></div>
+      <div class="tr-row tr-usage"><span>캐시 읽기(hit)</span><span class="tr-tokens">${c.read.toLocaleString()} tok</span><b>${moneyOrUnknown(c.parts.read)}</b></div>
+      <div class="tr-row tr-usage"><span>캐시 쓰기(created)${String(g.provider||'').toLowerCase()==='anthropic'||String(g.model||'').toLowerCase().includes('claude-')?` · ${p.cacheTtl==='1h'?'1h':'5m'}`:''}</span><span class="tr-tokens">${c.write.toLocaleString()} tok</span><b>${moneyOrUnknown(c.parts.write)}</b></div>
+      <div class="tr-row tr-usage"><span>출력 (추론 포함)</span><span class="tr-tokens">${c.out.toLocaleString()} tok</span><b>${moneyOrUnknown(c.parts.output)}</b></div>
+      <div class="tr-row tr-total"><span>턴 합계</span><span>${moneyOrUnknown(c.total)}</span></div>
+      ${c.tier?`<div class="tr-tier">장문 요금 적용: 요청 입력 ${c.tier.threshold.toLocaleString()}토큰 초과</div>`:''}
+      ${Number(g.requestCount)>1?'<div class="tr-warn">여러 요청의 합산 사용량입니다. 요청별 장문 할증을 알 수 없어 기본 단가로 추정합니다.</div>':''}
+      ${g.providerInferred?'<div class="tr-warn">화면 정보 기반 · 실제 공급자 및 추론 토큰 미확인</div>':''}
+      ${p.priceSource==='preset'?'<div class="tr-muted">공식 직접 API 프리셋 기반 예상액</div>':''}
       ${g.messageTimestampSource==='current-time-estimate'?'<div class="tr-warn">메시지 작성 시각 확인 실패 · 조회 시점의 현재 요금 기준 추정값입니다.</div>':''}
       ${c.deepSeekPricing?`<div class="tr-tier">${c.deepSeekPricing.period==='legacy'?'DeepSeek 인상 전 요금 적용 · 2026-08-17 00:00 BJT 이전':c.deepSeekPricing.weekend?'DeepSeek 오프피크 요금 적용 · 베이징 주말':`DeepSeek ${c.deepSeekPricing.period==='peak'?'피크':'오프피크'} 요금 적용 · KST ${c.deepSeekPricing.period==='peak'?'10:00–13:00 / 15:00–19:00':'그 외 시간'}`}</div>`:''}
-      ${supportsFx(currency)?`<div class="tr-row"><span>현재 환율 원화 예상액</span><b>${won(c.total,currency)}</b></div><div class="tr-muted">${esc(currency)} 1 = ₩${num(fx?.rate).toLocaleString('ko-KR')} · 기준 ${esc(fx?.marketDate||'')} · 갱신 ${esc(fxTime(currency))}</div>${fx?.error?`<div class="tr-warn">환율 갱신 실패: ${esc(fx.error)}</div>`:''}`:''}
-      ${configured?'':'<div class="tr-warn">단가가 0입니다. 아래에서 공급자 가격표를 입력하세요.</div>'}
+      ${configured&&supportsFx(currency)?`<div class="tr-row"><span>현재 환율 원화 예상액</span><b>${won(c.total,currency)}</b></div><div class="tr-muted">${esc(currency)} 1 = ₩${num(fx?.rate).toLocaleString('ko-KR')} · 기준 ${esc(fx?.marketDate||'')} · 갱신 ${esc(fxTime(currency))}</div>${fx?.error?`<div class="tr-warn">환율 갱신 실패: ${esc(fx.error)}</div>`:''}`:''}
+      ${configured?'':'<div class="tr-warn">단가를 확인할 수 없습니다. 실제 공급자 가격표를 아래에 입력하세요.</div>'}
       <div class="tr-muted">기록된 input: ${c.raw.toLocaleString()} · 메시지 ${esc(m.id||'')}</div>
       <details><summary>이 모델 단가 설정 (1M 토큰당)</summary><div class="tr-preset"><label>모델 단가 프리셋<select name="preset">${presetOptions}</select></label><button data-act="load-preset">값 불러오기</button></div><label data-field="cache-ttl">Claude 캐시 쓰기 TTL<select name="cacheTtl"><option value="5m" ${p.cacheTtl!=='1h'?'selected':''}>5분</option><option value="1h" ${p.cacheTtl==='1h'?'selected':''}>1시간</option></select></label><div class="tr-muted" data-field="cache-ttl-note">실제 TTL은 Marinara의 Anthropic 연결 설정에서 별도로 선택합니다.</div><div class="tr-grid">
       <label>일반 입력<input name="input" type="number" step="any" value="${num(p.input)}"></label><label>캐시 읽기<input name="read" type="number" step="any" value="${num(p.read)}"></label>
@@ -417,7 +453,7 @@
       for(const element of body.querySelectorAll('[data-field^=cache-ttl]')) element.hidden=!visible;
     };
     const syncPresetWrite=()=>{
-      const preset=effectivePreset(selectedPreset());
+      const preset=effectivePreset(selectedPreset(),g.messageTimestamp??Date.now());
       if(!preset) return;
       body.querySelector('[name=write]').value=String(body.querySelector('[name=cacheTtl]').value==='1h'&&preset.write1h!=null?preset.write1h:preset.write);
     };
@@ -427,7 +463,7 @@
     });
     syncCacheTtlVisibility();
     body.querySelector('[data-act=load-preset]').addEventListener('click',()=>{
-      const preset=effectivePreset(selectedPreset());
+      const preset=effectivePreset(selectedPreset(),g.messageTimestamp??Date.now());
       if(!preset) return;
       for(const field of ['input','read','output']) body.querySelector(`[name=${field}]`).value=String(preset[field]);
       syncPresetWrite();
@@ -440,20 +476,21 @@
   }
   function renderHelp(){
     setPanelView('help');
-    body.innerHTML=`<div class="tr-help"><h3>간단 설정</h3><ol><li>모델 가격표에서 <b>100만 토큰당 가격 (1M)</b>을 입력합니다.</li><li>가격표에 없는 항목은 <b>0</b>으로 둡니다.</li><li>아래에서 차감 방식을 고르고 저장합니다.</li></ol><h4>메시지별 영수증</h4><ul><li>AI 메시지 아래의 영수증 아이콘을 누르면 해당 메시지 한 건의 예상 비용을 확인합니다.</li><li><b>RP 화면 정보:</b> 토큰은 화면 표시값 사용 · 작성 시각은 클릭 시 조회</li><li><b>Peek Prompt:</b> 메시지의 전체 프롬프트 1회 조회 (데이터 사용)</li><li>조회 방식은 톱니바퀴 버튼에서 선택합니다.</li></ul><h4>뭘 고르나요?</h4><ul><li><b>캐시 읽기가 0:</b> 그대로 과금</li><li><b>Claude 공식 API:</b> 그대로 과금</li><li><b>OpenAI·DeepSeek 공식 API:</b> cache read 차감</li><li><b>Gemini·GLM 공식 API:</b> cache read 차감</li><li><b>OpenRouter:</b> 우선 그대로 과금</li></ul><div class="tr-help-note">OpenRouter는 <b>OpenRouter 가격표</b>를 사용하세요.</div><div class="tr-help-note">기존 Gemini·GLM 저장 프로필은 자동 변경하지 않습니다. 공식 API 사용 시 해당 모델 프리셋의 <b>값 불러오기</b> 후 <b>저장·재계산</b>을 누르거나, 차감 방식만 <b>cache read를 input에서 차감</b>으로 변경해 저장하세요.</div><div class="tr-muted" style="margin-top:10px">표시 금액은 입력한 토큰 단가를 기준으로 계산한 예상액입니다.</div></div>`;
+    body.innerHTML=`<div class="tr-help"><h3>간단 설정</h3><ol><li>모델 가격표에서 <b>100만 토큰당 가격 (1M)</b>을 입력합니다.</li><li>가격표에 없는 항목은 <b>0</b>으로 둡니다.</li><li>아래에서 차감 방식을 고르고 저장합니다.</li></ol><h4>메시지별 영수증</h4><ul><li>AI 메시지 아래의 영수증 아이콘을 누르면 해당 메시지 한 건의 예상 비용을 확인합니다.</li><li><b>저장된 사용량:</b> 영수증 클릭 시 조회, 15초 캐시 재사용</li><li><b>RP 화면 정보:</b> 저장된 사용량이 없을 때 화면 표시값 사용</li><li><b>Peek Prompt:</b> 메시지의 전체 프롬프트 1회 조회 (데이터 사용)</li><li>조회 방식은 톱니바퀴 버튼에서 선택합니다.</li></ul><h4>뭘 고르나요?</h4><ul><li><b>캐시 읽기가 0:</b> 그대로 과금</li><li><b>Claude 공식 API:</b> 그대로 과금</li><li><b>OpenAI·DeepSeek 공식 API:</b> cache read 차감</li><li><b>Gemini·GLM 공식 API:</b> cache read 차감</li><li><b>OpenRouter:</b> 우선 그대로 과금</li></ul><div class="tr-help-note">OpenRouter는 <b>OpenRouter 가격표</b>를 사용하세요.</div><div class="tr-help-note">기존 Gemini·GLM 저장 프로필은 자동 변경하지 않습니다. 공식 API 사용 시 해당 모델 프리셋의 <b>값 불러오기</b> 후 <b>저장·재계산</b>을 누르거나, 차감 방식만 <b>cache read를 input에서 차감</b>으로 변경해 저장하세요.</div><div class="tr-muted" style="margin-top:10px">표시 금액은 입력한 토큰 단가를 기준으로 계산한 예상액입니다.</div></div>`;
     requestAnimationFrame(placePanel);
   }
   function renderSettings(){
     setPanelView('settings');
     const sources={...defaults.sources,...(cfg.sources||{})};
     body.innerHTML=`<h3 class="tr-settings-title">조회 방식</h3>
-      <label class="tr-toggle"><input type="checkbox" name="rpScreen" ${sources.rpScreen?'checked':''}><span><b>RP 화면 정보</b><small>토큰은 화면 표시값 사용 · 작성 시각은 클릭 시 조회</small></span></label>
+      <label class="tr-toggle"><input type="checkbox" name="metadata" ${sources.metadata?'checked':''}><span><b>저장된 사용량 우선</b><small>클릭 시 메시지 API 조회 · 15초 채팅별 캐시</small></span></label>
+      <label class="tr-toggle"><input type="checkbox" name="rpScreen" ${sources.rpScreen?'checked':''}><span><b>RP 화면 정보</b><small>저장된 사용량이 없을 때 화면 표시값 사용</small></span></label>
       <label class="tr-toggle"><input type="checkbox" name="rpPeekFallback" ${sources.rpPeekFallback?'checked':''}><span><b>RP Peek Prompt 보완</b><small>메시지의 전체 프롬프트 1회 조회 (데이터 사용)</small></span></label>
       <label class="tr-toggle"><input type="checkbox" name="conversationPeek" ${sources.conversationPeek?'checked':''}><span><b>대화모드 Peek Prompt</b><small>메시지의 전체 프롬프트 1회 조회 (데이터 사용)</small></span></label>
       <div class="tr-settings-actions"><button type="button" data-act="save-sources">저장</button><button type="button" data-act="fx">USD·CNY 환율 갱신</button></div>
       <div class="tr-muted" style="margin-top:8px">USD 환율: ${num(fxFor('USD')?.rate)?`USD 1 = ₩${num(fxFor('USD')?.rate).toLocaleString('ko-KR')} · ${esc(fxTime('USD'))}`:'저장된 환율 없음'}<br>CNY 환율: ${num(fxFor('CNY')?.rate)?`CNY 1 = ₩${num(fxFor('CNY')?.rate).toLocaleString('ko-KR')} · ${esc(fxTime('CNY'))}`:'저장된 환율 없음'}</div>`;
     body.querySelector('[data-act=save-sources]').addEventListener('click',async()=>{
-      cfg.sources={rpScreen:body.querySelector('[name=rpScreen]').checked,rpPeekFallback:body.querySelector('[name=rpPeekFallback]').checked,conversationPeek:body.querySelector('[name=conversationPeek]').checked};
+      cfg.sources={metadata:body.querySelector('[name=metadata]').checked,rpScreen:body.querySelector('[name=rpScreen]').checked,rpPeekFallback:body.querySelector('[name=rpPeekFallback]').checked,conversationPeek:body.querySelector('[name=conversationPeek]').checked};
       await storage.patch({config:cfg});
       body.querySelector('[data-act=save-sources]').textContent='저장됨';
     });
@@ -492,10 +529,7 @@
     try{
       const data=await apiFetch(`/chats/${encodeURIComponent(chatId)}/peek-prompt`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messageId}),signal:request.signal});
       if(!data?.generationInfo) throw new Error('이 메시지에는 저장된 generationInfo가 없습니다.');
-      const usage={...data.generationInfo,generationProvider:data.generationInfo.provider,
-        geminiDirectApi:data.generationInfo.provider==='google'};
-      if(!usage.provider||usage.provider==='custom'||usage.provider==='unknown') usage.provider=inferProvider(usage.model);
-      return usage;
+      return normalizeUsage(data.generationInfo);
     }finally{
       if(activeRequest===request) activeRequest=null;
     }
@@ -509,29 +543,48 @@
     body.innerHTML='<div class="tr-muted">토큰 사용량을 읽는 중…</div>';
     requestAnimationFrame(placePanel);
     const messageId=messageElement.getAttribute('data-message-id');
-    const context={chatId:currentChatId(),messageId,messageElement,button};
+    const context={chatId:currentChatId(),messageId,messageElement,button,revision:messageRevision(messageElement)};
     receiptContext=context;
     const isConversation=Boolean(messageElement.closest('[data-component="ChatArea.Conversation"]'));
     const sources={...defaults.sources,...(cfg.sources||{})};
     try{
       if(!context.chatId) throw new Error('현재 채팅 ID를 찾지 못했습니다. 채팅을 다시 선택해 주세요.');
-      let usage=null, source='';
-      if(!isConversation&&sources.rpScreen){ usage=usageFromScreen(messageElement); if(usage) source='screen'; }
+      if(messageElement.getAttribute('aria-busy')==='true') throw new Error('응답 생성이 끝난 후 조회해 주세요.');
+      const screen=!isConversation?usageFromScreen(messageElement):null;
+      let usage=null, source='', meta=null, cache=null;
+      if(sources.metadata||(!isConversation&&sources.rpScreen&&screen)||(isConversation?sources.conversationPeek:sources.rpPeekFallback)){
+        cache=await loadChatMessageMetadata(context.chatId);
+        if(!receiptContextIsCurrent(context)) return;
+        applyCachedMetadataToDom(cache);
+        meta=metadataFor(cache,context,screen);
+      }
+      if(sources.metadata&&meta){usage=normalizeUsage(meta.generation);if(usage)source='metadata';}
+      if(!usage&&!isConversation&&sources.rpScreen&&screen){usage=screen;source='screen';}
       const allowPeek=isConversation?sources.conversationPeek:sources.rpPeekFallback;
-      if(!usage&&allowPeek){ button.setAttribute('aria-busy','true'); try{usage=await usageFromPeek(messageId,context.chatId);source='peek'}finally{if(receiptContext===context)button.removeAttribute('aria-busy')} }
+      // At most one optional Peek per message per metadata cache window, including failures.
+      // A known changed response is not allowed to reuse an old Peek result.
+      if(!usage&&allowPeek&&cache&&!cache.invalidated.has(messageId)){
+        const key=messageId+'::'+context.revision;
+        let peek=cache.peeks.get(messageId);
+        if(!peek){
+          const promise=usageFromPeek(messageId,context.chatId).catch(()=>null);
+          peek={key,promise};cache.peeks.set(messageId,peek);
+        }
+        if(peek.key===key){
+          button.setAttribute('aria-busy','true');
+          try{usage=await peek.promise;if(usage)source='peek';}
+          finally{if(receiptContext===context)button.removeAttribute('aria-busy');}
+        }
+      }
       if(!receiptContextIsCurrent(context)) return;
       if(!usage){
-        showError(isConversation?'대화모드 Peek Prompt 조회가 꺼져 있습니다.':'화면에서 모델·토큰 정보를 찾지 못했습니다.',isConversation?'설정에서 대화모드 Peek Prompt를 켜 주세요.':'Marinara의 모델명·토큰 사용량 표시를 켜거나 RP Peek Prompt 보완을 허용해 주세요.');
+        showError('현재 응답의 저장된 사용량을 확인하지 못했습니다.','재생성·Swipe 변경 후에는 캐시가 갱신된 뒤 다시 확인해 주세요.');
         return;
       }
-      const messageTime=await createdAtForMessage(messageElement,context);
-      if(!receiptContextIsCurrent(context)) return;
-      await completeGeminiUsage(usage,source,context);
-      if(!receiptContextIsCurrent(context)) return;
-      if(messageTime){
-        if(Number.isFinite(Number(messageTime.timestamp))) usage.messageTimestamp=messageTime.timestamp;
+      if(meta?.timestamp!=null){
+        usage.messageTimestamp=meta.timestamp;
         usage.messageTimestampSource='message-createdAt';
-      }else if(deepSeekModelId(usage.model)){
+      }else{
         usage.messageTimestamp=Date.now();
         usage.messageTimestampSource='current-time-estimate';
       }
@@ -572,6 +625,11 @@
   const observer=new MutationObserver(records=>{
     if(receiptContext&&!receiptContextIsCurrent(receiptContext)) closePanel();
     for(const record of records){
+      if(record.type==='attributes'&&record.attributeName==='aria-busy'&&record.target instanceof Element){
+        const id=record.target.getAttribute('data-message-id');
+        const cache=chatMessageCaches.get(currentChatId());
+        if(id&&cache) cache.invalidated.add(id);
+      }
       if(record.type==='attributes'&&record.attributeName==='aria-hidden'&&record.target instanceof Element){
         const button=record.target.querySelector(`.${MESSAGE_BUTTON}`);
         if(button) button.tabIndex=record.target.getAttribute('aria-hidden')==='true'?-1:0;
@@ -580,7 +638,7 @@
     }
     applyCachedMetadataToDom(chatMessageCaches.get(currentChatId()));
   });
-  observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-hidden','class','data-chat-id','data-message-id']});
+  observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-hidden','aria-busy','class','data-chat-id','data-message-id']});
   marinara.onCleanup(()=>{observer.disconnect();activeRequest?.abort();receiptContext=null;chatMessageCaches.clear();document.querySelectorAll(`.${MESSAGE_BUTTON}`).forEach(button=>button.remove())});
   on(root.querySelector('[data-act=close]'),'click',closePanel);
   on(root.querySelector('[data-act=help]'),'click',()=>{

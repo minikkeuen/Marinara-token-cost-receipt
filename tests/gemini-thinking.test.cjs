@@ -27,7 +27,7 @@ function dateAlreadyKnown(m,id){
   t.setResponder(()=>[meta('a'),{...meta('b'),extra:{generationInfo:usage()}}]);
   await t.h.openReceipt(a,ba);
   assert.equal(t.calls.length,1);assert.match(t.calls[0].url,/\/messages$/);
-  assert.equal(t.rendered[0].source,'screen');assert.equal(cost(t).out,700);
+  assert.equal(t.rendered[0].source,'metadata');assert.equal(cost(t).out,700);
   near(cost(t).parts.input,.00015);near(cost(t).parts.read,.00006);
   near(cost(t).parts.output,.002625);near(cost(t).total,.002835);
   await t.h.openReceipt(b,bb);assert.equal(cost(t,1).out,700);
@@ -38,39 +38,32 @@ function dateAlreadyKnown(m,id){
   assert.equal(cost(t,2).out,200);assert.equal(t.calls.length,1,'missing must not force refresh');
   t.advance(15001);await t.h.openReceipt(a,ba);assert.equal(t.calls.length,2,'TTL refresh happens only on click');
 
-  // Peek carries actual provider before the legacy provider inference. No extra messages request for thinking.
+  // Saved metadata is authoritative on both modes and uses only one request.
   for(const provider of ['google','openrouter','openai','custom','unknown',undefined,'google_vertex']){
-    const p=harness(),[m,button]=message(p,'p',true);dateAlreadyKnown(m,'p');
-    p.setResponder(url=>url.endsWith('/peek-prompt')?{generationInfo:usage(provider,{provider})}:[meta('p',usage(provider,{provider}))]);
+    const p=harness(),[m,button]=message(p,'p',true);
+    p.setResponder(()=>[meta('p',usage(provider,{provider}))]);
     await p.h.openReceipt(m,button);
     assert.equal(cost(p).out,provider==='google'?700:200,provider||'absent provider');
-    assert.equal(p.rendered[0].g.generationProvider,provider);
-    assert.equal(p.calls.filter(c=>c.url.endsWith('/peek-prompt')).length,1);
-    assert.equal(p.calls.filter(c=>c.url.endsWith('/messages')).length,provider===undefined||provider==='unknown'?1:0);
+    assert.equal(p.rendered[0].g.generationProvider,provider||'unknown');
+    assert.equal(p.calls.length,1);
+    assert.equal(p.rendered[0].source,'metadata');
   }
-  // When peek lacks provider/reasoning, matching saved generation can supply it; no guessing.
-  for(const fields of [{provider:undefined},{tokensReasoning:null},{tokensReasoning:undefined}]){
-    const p=harness(),[m,button]=message(p,'p',true);
-    p.setResponder(url=>url.endsWith('/peek-prompt')?{generationInfo:usage('google',fields)}:[meta('p')]);
-    await p.h.openReceipt(m,button);assert.equal(cost(p).out,700);
-    assert.equal(p.calls.length,2,'one peek and existing lazy metadata request');
-  }
-  // Existing RP fallback obtains complete peek usage when the screen has no tooltip.
+  // Existing RP fallback reads metadata even with the tooltip missing.
   {
     const p=harness(source,{config:{sources:{rpPeekFallback:true}}});await tick();
     const [m,button]=message(p,'p');m.labels=[];
-    p.setResponder(url=>url.endsWith('/peek-prompt')?{generationInfo:usage()}:[meta('p')]);
+    p.setResponder(()=>[meta('p')]);
     await p.h.openReceipt(m,button);
-    assert.equal(p.rendered[0].source,'peek');assert.equal(cost(p).out,700);
+    assert.equal(p.rendered[0].source,'metadata');assert.equal(cost(p).out,700);assert.equal(p.calls.length,1);
   }
-  // A Gemini name never establishes native API provenance; stale or invalid counters are not merged.
+  // Stale counters must not be merged with screen values; actual non-Google provenance is retained.
   for(const g of [usage('openrouter'),usage('openai'),usage('custom'),usage(undefined,{provider:undefined}),
     usage('google',{tokensReasoning:null}),usage('google',{tokensReasoning:-1}),
     usage('google',{tokensReasoning:'500'}),usage('google',{tokensCompletion:201}),
     usage('google',{tokensPrompt:1001}),usage('google',{tokensCachedPrompt:799}),usage('google',{model:'gemini-3.5-flash'})]){
     const p=harness(),[m,button]=message(p,'p');p.setResponder(()=>[meta('p',g)]);
     await p.h.openReceipt(m,button);assert.equal(cost(p).out,200);
-    assert.equal(p.rendered[0].g.tokensReasoning,undefined);
+    if(p.rendered[0].source==='screen') assert.equal(p.rendered[0].g.tokensReasoning,undefined);
   }
   {
     const p=harness(),[m,button]=message(p,'p');p.setResponder(()=>[{id:'p',extra:'invalid JSON'}]);

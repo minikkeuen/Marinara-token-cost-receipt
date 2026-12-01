@@ -51,7 +51,7 @@ function harness(runtimeSource = source, savedState) {
     const renderActual=render;
     render=(m,g,source)=>globalThis.rendered.push({m,g,source});
     showError=(message,detail)=>globalThis.errors.push({message,detail});
-    globalThis.hooks={openReceipt,closePanel,decorateWithin,loadChatMessageMetadata,deepSeekPricingAt,deepSeekPricingForUsage,compute,profileFor,getConfig:()=>cfg,chatMessageCaches,observer,renderActual,body,PRESET_GROUPS,PRESETS,DEEPSEEK_V4_RATES,DEEPSEEK_V4_LEGACY_RATES,DEEPSEEK_V4_TIER_START,DEEPSEEK_WEEKEND_RULE_START,currentPreset,effectivePreset,presetIsActive,renderHelp,renderSettings,DEEPSEEK_V41_FLASH_START:typeof DEEPSEEK_V41_FLASH_START==='undefined'?undefined:DEEPSEEK_V41_FLASH_START};
+    globalThis.hooks={openReceipt,closePanel,decorateWithin,loadChatMessageMetadata,deepSeekPricingAt,deepSeekPricingForUsage,compute,profileFor,getConfig:()=>cfg,chatMessageCaches,observer,renderActual,body,PRESET_GROUPS,PRESETS,DEEPSEEK_V4_RATES,DEEPSEEK_V4_LEGACY_RATES,DEEPSEEK_V4_TIER_START,DEEPSEEK_WEEKEND_RULE_START,currentPreset,effectivePreset,presetIsActive,normalizeUsage,metadataFor,renderHelp,renderSettings,DEEPSEEK_V41_FLASH_START:typeof DEEPSEEK_V41_FLASH_START==='undefined'?undefined:DEEPSEEK_V41_FLASH_START};
   `;
   sandbox.rendered=rendered; sandbox.errors=errors;
   vm.runInNewContext(runtimeSource.replace('})(marinara);',injection+'})(marinara);'),sandbox);
@@ -129,8 +129,8 @@ if (require.main === module) (async()=>{
   {
     const t=harness();const [a,ba]=t.message('a','gpt-5.6-sol',true);
     t.setResponder(url=>url.includes('peek-prompt')?{generationInfo:{model:'gpt-5.6-sol',provider:'openai',tokensPrompt:1000,tokensCompletion:200}}:[{id:'a',createdAt:'2026-08-17T01:00:00Z'}]);
-    await t.h.openReceipt(a,ba);assert.equal(t.calls.length,2);assert.match(t.calls[0].url,/peek-prompt/);
-    assert.equal(JSON.parse(t.calls[0].options.body).messageId,'a');assert.equal(t.rendered[0].source,'peek');
+    await t.h.openReceipt(a,ba);assert.equal(t.calls.length,2);assert.match(t.calls[0].url,/\/messages$/);
+    assert.equal(JSON.parse(t.calls[1].options.body).messageId,'a');assert.equal(t.rendered[0].source,'peek');
     assert.equal(a.name.nextElementSibling.textContent,'','conversation timestamps are untouched');
   }
   {
@@ -139,7 +139,7 @@ if (require.main === module) (async()=>{
   }
   {
     const t=harness();const [a,ba]=t.message('a','gpt-5.6-sol',true);const [b,bb]=t.message('b','gpt-5.6-sol',true);
-    const d=deferred();t.setResponder((url,options)=>url.includes('peek-prompt')?(JSON.parse(options.body).messageId==='a'?d.promise:{generationInfo:{model:'gpt-5.6-sol'}}):[{id:'b',createdAt:'2026-08-23T01:00:00Z'}]);
+    const d=deferred();t.setResponder((url,options)=>url.includes('peek-prompt')?(JSON.parse(options.body).messageId==='a'?d.promise:{generationInfo:{model:'gpt-5.6-sol',provider:'openai',tokensPrompt:1000,tokensCompletion:200}}):[{id:'b',createdAt:'2026-08-23T01:00:00Z'}]);
     const first=t.h.openReceipt(a,ba);await t.h.openReceipt(b,bb);d.reject(new Error('old peek failed'));await first;
     assert.deepEqual(t.rendered.map(r=>r.m.id),['b']);assert.equal(t.errors.length,0);
     assert.equal(ba.getAttribute('aria-busy'),null);

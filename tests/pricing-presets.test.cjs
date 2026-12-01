@@ -57,10 +57,10 @@ assert.equal(t.h.currentPreset({model:'gpt-5.5-pro'}),null);
 assert.equal(t.h.currentPreset({model:'gpt-6-luna-2026-07-01'})?.id,'gpt-6-luna');
 assert.equal(t.h.currentPreset({model:'gpt-6.1-sol-2026-09-10'})?.id,'gpt-6.1-sol');
 const haiku=t.h.currentPreset({model:'claude-haiku-5-5'});
-for(const raw of [100000,100001]){
+for(const raw of [99700,99701]){
   const result=t.h.compute({model:'claude-haiku-5-5',provider:'anthropic',tokensPrompt:raw,tokensCachedPrompt:100,tokensCacheWritePrompt:200,tokensCompletion:300},haiku);
-  assert.equal(result.rates.input,raw>100000?.5:.1);
-  assert.equal(result.rates.output,raw>100000?2.5:.5);
+  assert.equal(result.rates.input,raw>99700?.5:.1);
+  assert.equal(result.rates.output,raw>99700?2.5:.5);
 }
 const promo=t.h.PRESETS.find(p=>p.id==='gemini-3.8-flash'),standard=t.h.PRESETS.find(p=>p.id==='gemini-3.8-flash-standard');
 assert.equal(t.h.presetIsActive(promo,Date.parse('2026-12-31T23:59:59Z')),true);
