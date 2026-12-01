@@ -23,7 +23,7 @@ assert.equal(rate('gpt-6.1-terra','openai',272000).rates.input,1);
 assert.equal(rate('gpt-6.1-terra','openai',272001).rates.input,2);
 assert.equal(rate('gpt-6.1-terra','openai',272001).rates.output,7.5);
 assert.equal(rate('claude-haiku-5-5','anthropic',99700).rates.input,.1);
-assert.equal(rate('claude-haiku-5-5','anthropic',100001).rates.input,.5);
+assert.equal(rate('claude-haiku-5-5','anthropic',99701).rates.input,.5);
 assert.equal(rate('claude-haiku-5-5','anthropic',100001).rates.output,2.5);
 for(const model of ['gemini-4-carbon','gemini-4-argon']){const p=currentPreset({model});assert.equal(p.id,'gemini-4-carbon-argon');assert.equal(presetIsActive(p,Date.parse('2026-11-30T23:59:59Z')),true);assert.equal(presetIsActive(p,Date.parse('2026-12-01T00:00:00Z')),false)}
 assert.equal(deepSeekPricingAt('deepseek-v4-flash',Date.parse('2026-08-01T00:00:00Z')).input,.14);

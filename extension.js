@@ -138,8 +138,10 @@
     return 'unknown';
   }
   const parseTokenNumber = value => {
-    const digits=String(value??'').replace(/[^0-9.-]/g,'');
-    return digits&&Number.isFinite(Number(digits))?Number(digits):null;
+    const text=String(value??'').trim();
+    if(!/^\d[\d,.\s]*$/.test(text)) return null;
+    const count=Number(text.replace(/[,.\s]/g,''));
+    return Number.isSafeInteger(count)&&count>=0?count:null;
   };
   function parseAbsoluteTimestamp(value){
     if(value==null||value==='') return null;
@@ -223,9 +225,10 @@
   }
   const hasReasoningCount=g=>typeof g?.tokensReasoning==='number'&&Number.isFinite(g.tokensReasoning)&&g.tokensReasoning>=0;
   const geminiModel=model=>String(model||'').toLowerCase().replace(/^google\//,'');
-  const validCount=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+  const validCount=v=>Number.isSafeInteger(v)&&v>=0;
   function normalizeUsage(g){
     if(!g||typeof g.model!=='string'||!g.model.trim()||!validCount(g.tokensPrompt)||!validCount(g.tokensCompletion)) return null;
+    if([g.tokensCachedPrompt,g.tokensCacheWritePrompt].some(v=>v!=null&&!validCount(v))) return null;
     const generationProvider=typeof g.provider==='string'&&g.provider?g.provider:'unknown';
     return {...g,provider:generationProvider,generationProvider,
       geminiDirectApi:generationProvider==='google'&&geminiModel(g.model).startsWith('gemini-'),
@@ -264,18 +267,20 @@
   function usageFromScreen(messageElement){
     const label=[...messageElement.querySelectorAll('[title]')]
       .map(element=>element.getAttribute('title')||'')
-      .find(value=>/\d[\d,.]*\s*→\s*(?:\d[\d,.]*|\?)\s*tok/i.test(value));
+      .find(value=>/\d[\d,.\u00a0\u202f ]*\s*→\s*(?:\d[\d,.\u00a0\u202f ]*|\?)\s*tok/i.test(value));
     if(!label) return null;
-    const tokenMatch=label.match(/([\d,.]+)\s*→\s*([\d,.]+|\?)\s*tok/i);
+    const tokenMatch=label.match(/(\d[\d,.\u00a0\u202f ]*)\s*→\s*(\d[\d,.\u00a0\u202f ]*|\?)\s*tok/i);
     const model=String(label.split('·')[0]||'').trim();
+    // Model-name display can be disabled independently of token display.
+    if(model.includes('→')||model===tokenMatch?.[0]) return null;
     const tokensPrompt=parseTokenNumber(tokenMatch?.[1]);
     const tokensCompletion=parseTokenNumber(tokenMatch?.[2]);
     if(!model||tokensPrompt==null||tokensCompletion==null) return null;
     return {
-      provider:inferProvider(model), providerInferred:true, model,
+      provider:'unknown', providerInferred:true, model,
       tokensPrompt, tokensCompletion,
-      tokensCachedPrompt:parseTokenNumber(label.match(/cache\s+hit\s+([\d,.]+)/i)?.[1])||0,
-      tokensCacheWritePrompt:parseTokenNumber(label.match(/cache\s+write\s+([\d,.]+)/i)?.[1])||0,
+      tokensCachedPrompt:parseTokenNumber(label.match(/cache\s+hit\s+(\d[\d,.\u00a0\u202f ]*)/i)?.[1])||0,
+      tokensCacheWritePrompt:parseTokenNumber(label.match(/cache\s+write\s+(\d[\d,.\u00a0\u202f ]*)/i)?.[1])||0,
     };
   }
   function canonicalModel(model){
@@ -287,16 +292,20 @@
     const actual=g.generationProvider||g.provider;
     return expected!=='unknown'&&(actual===expected||(expected==='zhipu'&&actual==='zai'));
   }
+  function standardTier(g){
+    return (!g.serviceTier||['auto','default','standard'].includes(g.serviceTier))&&
+      !/(?:^|[-_/])(?:flex|deferred|batch|fast|priority)(?:[-_/]|$)/i.test(g.model||'');
+  }
   function profileFor(g){
     const key=`${g.provider||''}::${g.model||''}`;
     const matching=Object.entries(cfg.profiles||{}).find(([savedKey])=>{
       const split=savedKey.indexOf('::');
-      return split>=0&&savedKey.slice(0,split)===g.provider&&canonicalModel(savedKey.slice(split+2))===canonicalModel(g.model);
+      return directProvider(g)&&split>=0&&savedKey.slice(0,split)===g.provider&&canonicalModel(savedKey.slice(split+2))===canonicalModel(g.model);
     })?.[1];
     const saved=cfg.profiles?.[key]||matching;
     if(saved) return {key,...cfg,...saved,priceSource:'saved'};
     if([cfg.input,cfg.read,cfg.write,cfg.output].some(v=>num(v)>0)) return {key,...cfg,priceSource:'legacy'};
-    const preset=directProvider(g)&&(!g.serviceTier||['auto','default','standard'].includes(g.serviceTier))?currentPreset(g):null;
+    const preset=directProvider(g)&&standardTier(g)?currentPreset(g):null;
     if(preset) {
       const p=effectivePreset(preset,g.messageTimestamp??Date.now());
       return {key,...cfg,...p,write:cfg.cacheTtl==='1h'&&p.write1h!=null?p.write1h:p.write,priceSource:'preset'};
@@ -366,7 +375,7 @@
   }
   function tierFor(g,raw){
     const provider=String(g.provider||'').toLowerCase(), model=canonicalModel(g.model);
-    if(g.providerInferred||Number(g.requestCount)>1) return null;
+    if(g.providerInferred||!standardTier(g)||Number(g.requestCount)>1) return null;
     if(typeof g.tokensLastRequestInput==='number'&&Number.isFinite(g.tokensLastRequestInput)&&g.tokensLastRequestInput>=0) raw=g.tokensLastRequestInput;
     else if(provider==='anthropic') raw+=num(g.tokensCachedPrompt)+num(g.tokensCacheWritePrompt);
     if(provider==='google'&&/^gemini-3\.1-pro(?:-preview)?(?:-|$)/.test(model)&&raw>200000){
@@ -390,7 +399,7 @@
   function compute(g,p){
     const raw=num(g.tokensPrompt), read=num(g.tokensCachedPrompt), write=num(g.tokensCacheWritePrompt);
     const out=num(g.tokensCompletion)+(g.geminiDirectApi===true&&hasReasoningCount(g)?g.tokensReasoning:0);
-    const deepSeekPricing=directProvider(g)&&p.dynamicPricing&&(!p.priceSource||p.priceSource==='preset')?deepSeekPricingForUsage(g):null;
+    const deepSeekPricing=directProvider(g)&&standardTier(g)&&p.dynamicPricing&&(!p.priceSource||p.priceSource==='preset')?deepSeekPricingForUsage(g):null;
     const effective=deepSeekPricing?{...p,...deepSeekPricing,adjustment:'subtract-read'}:p;
     let ordinary=raw;
     if(effective.adjustment==='subtract-read') ordinary=Math.max(0,raw-read);
@@ -436,7 +445,8 @@
       ${c.tier?`<div class="tr-tier">장문 요금 적용: 요청 입력 ${c.tier.threshold.toLocaleString()}토큰 초과</div>`:''}
       ${Number(g.requestCount)>1?'<div class="tr-warn">여러 요청의 합산 사용량입니다. 요청별 장문 할증을 알 수 없어 기본 단가로 추정합니다.</div>':''}
       ${g.providerInferred?'<div class="tr-warn">화면 정보 기반 · 실제 공급자 및 추론 토큰 미확인</div>':''}
-      ${p.priceSource==='preset'?'<div class="tr-muted">공식 직접 API 프리셋 기반 예상액</div>':''}
+      ${p.priceSource==='preset'?'<div class="tr-muted">저장된 공급자 기준 공식 Standard 프리셋 예상액 · 실제 청구 경로 미확인</div>':''}
+      ${g.alternateSwipe?'<div class="tr-warn">대체 응답의 실제 호출 시각은 미확인 · 원본 메시지 작성 시각 기준</div>':''}
       ${g.messageTimestampSource==='current-time-estimate'?'<div class="tr-warn">메시지 작성 시각 확인 실패 · 조회 시점의 현재 요금 기준 추정값입니다.</div>':''}
       ${c.deepSeekPricing?`<div class="tr-tier">${c.deepSeekPricing.period==='legacy'?'DeepSeek 인상 전 요금 적용 · 2026-08-17 00:00 BJT 이전':c.deepSeekPricing.weekend?'DeepSeek 오프피크 요금 적용 · 베이징 주말':`DeepSeek ${c.deepSeekPricing.period==='peak'?'피크':'오프피크'} 요금 적용 · KST ${c.deepSeekPricing.period==='peak'?'10:00–13:00 / 15:00–19:00':'그 외 시간'}`}</div>`:''}
       ${configured&&supportsFx(currency)?`<div class="tr-row"><span>현재 환율 원화 예상액</span><b>${won(c.total,currency)}</b></div><div class="tr-muted">${esc(currency)} 1 = ₩${num(fx?.rate).toLocaleString('ko-KR')} · 기준 ${esc(fx?.marketDate||'')} · 갱신 ${esc(fxTime(currency))}</div>${fx?.error?`<div class="tr-warn">환율 갱신 실패: ${esc(fx.error)}</div>`:''}`:''}
@@ -535,8 +545,9 @@
     }
   }
   async function openReceipt(messageElement,button){
+    const samePending=receiptContext&&receiptContext.messageElement===messageElement&&receiptContext.chatId===currentChatId()&&receiptContext.messageId===messageElement.getAttribute('data-message-id')&&receiptContext.revision===messageRevision(messageElement);
     receiptContext?.button.removeAttribute('aria-busy');
-    activeRequest?.abort(); activeRequest=null;
+    if(!samePending){activeRequest?.abort(); activeRequest=null;}
     for(const other of document.querySelectorAll(`.${MESSAGE_BUTTON}[aria-expanded="true"]`)) other.setAttribute('aria-expanded','false');
     anchorButton=button; button.setAttribute('aria-expanded','true');
     root.hidden=false; setPanelView('receipt'); lastReceipt=null;
@@ -563,7 +574,7 @@
       const allowPeek=isConversation?sources.conversationPeek:sources.rpPeekFallback;
       // At most one optional Peek per message per metadata cache window, including failures.
       // A known changed response is not allowed to reuse an old Peek result.
-      if(!usage&&allowPeek&&cache&&!cache.invalidated.has(messageId)){
+      if(!usage&&allowPeek&&cache&&!cache.invalidated.has(messageId)&&(meta||!cache.byId.has(messageId))){
         const key=messageId+'::'+context.revision;
         let peek=cache.peeks.get(messageId);
         if(!peek){
@@ -581,6 +592,7 @@
         showError('현재 응답의 저장된 사용량을 확인하지 못했습니다.','재생성·Swipe 변경 후에는 캐시가 갱신된 뒤 다시 확인해 주세요.');
         return;
       }
+      if(meta?.activeSwipeIndex>0) usage.alternateSwipe=true;
       if(meta?.timestamp!=null){
         usage.messageTimestamp=meta.timestamp;
         usage.messageTimestampSource='message-createdAt';

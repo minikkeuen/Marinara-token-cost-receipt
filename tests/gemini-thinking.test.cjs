@@ -50,7 +50,8 @@ function dateAlreadyKnown(m,id){
   }
   // Existing RP fallback reads metadata even with the tooltip missing.
   {
-    const p=harness(source,{config:{sources:{rpPeekFallback:true}}});await tick();
+    const fresh={rate:1300,updatedAt:Date.parse('2026-10-06T01:00:00Z')};
+    const p=harness(source,{config:{sources:{rpPeekFallback:true},fxRates:{USD:fresh,CNY:fresh}}});await tick();
     const [m,button]=message(p,'p');m.labels=[];
     p.setResponder(()=>[meta('p')]);
     await p.h.openReceipt(m,button);

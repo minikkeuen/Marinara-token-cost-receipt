@@ -65,7 +65,8 @@ function harness(runtimeSource = source, savedState) {
   return {h:sandbox.hooks,calls,rendered,errors,storageWrites,message,messages,
     setChat:v=>chat=v,setResponder:v=>responder=v,advance:ms=>now+=ms,
     mutate:()=>observer.cb([{type:'childList',addedNodes:[new Element()]}]),
-    classChange:()=>observer.cb([{type:'attributes',attributeName:'class',target:new Element(),addedNodes:[]}])};
+    classChange:()=>observer.cb([{type:'attributes',attributeName:'class',target:new Element(),addedNodes:[]}]),
+    busyChange:(message,busy)=>{if(busy)message.setAttribute('aria-busy','true');else message.removeAttribute('aria-busy');observer.cb([{type:'attributes',attributeName:'aria-busy',target:message,addedNodes:[]}]);}};
 }
 module.exports = {harness, source};
 if (require.main === module) (async()=>{

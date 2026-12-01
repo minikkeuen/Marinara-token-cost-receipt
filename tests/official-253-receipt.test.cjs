@@ -26,6 +26,19 @@ const meta=(id,provider='google',patch={})=>({id,createdAt:'2026-11-30T23:59:59Z
   rp.labels[0].attrs.title='gemini-4-carbon · 1001 → 201 tok · cache hit 100';
   await t.h.openReceipt(rp,brp);assert.equal(t.rendered.at(-1).source,'screen');assert.equal(t.rendered.at(-1).g.providerInferred,true);
   assert.equal(t.calls.length,3,'changed screen must not refresh chat within TTL');
+  // Model display disabled does not prevent stored usage lookup.
+  rp.labels[0].attrs.title='1000 → 200 tok · cache hit 100';
+  await t.h.openReceipt(rp,brp);assert.equal(t.rendered.at(-1).source,'metadata');assert.equal(t.calls.length,3);
+  // Same message id, changed active swipe: never use cached usage or fire a stale Peek.
+  t.advance(15001);const [sw,bsw]=t.message('sw','gemini-4-carbon',true);
+  sw.querySelector('.mari-message-swipes input').value='1';t.setResponder(()=>[meta('sw')]);
+  await t.h.openReceipt(sw,bsw);assert.equal(t.rendered.at(-1).g.tokensPrompt,1000);
+  const before=t.rendered.length,reads=t.calls.length;sw.querySelector('.mari-message-swipes input').value='2';
+  await t.h.openReceipt(sw,bsw);assert.equal(t.rendered.length,before);assert.equal(t.calls.length,reads);
+  t.advance(15001);t.setResponder(()=>[{...meta('sw','google',{tokensPrompt:1200}),activeSwipeIndex:1}]);
+  await t.h.openReceipt(sw,bsw);assert.equal(t.rendered.at(-1).g.tokensPrompt,1200);
+  const beforeBusy=t.rendered.length,readsBusy=t.calls.length;t.busyChange(sw,true);t.busyChange(sw,false);
+  await t.h.openReceipt(sw,bsw);assert.equal(t.rendered.length,beforeBusy);assert.equal(t.calls.length,readsBusy);
   const haiku={provider:'anthropic',model:'claude-haiku-5-5',tokensPrompt:99000,tokensCachedPrompt:2000,tokensCacheWritePrompt:0,tokensCompletion:200,requestCount:1};
   const h=t.h.compute(haiku,t.h.currentPreset(haiku));assert.equal(h.tier.threshold,100000);
   assert.equal(t.h.compute({...haiku,requestCount:2},t.h.currentPreset(haiku)).tier,null);
