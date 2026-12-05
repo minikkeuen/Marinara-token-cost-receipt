@@ -1,5 +1,5 @@
 function createTokenCostReceiptPresetDefinitions(){
-  // Standard text-token rates per 1M tokens, updated 2026-12-01 (see source notes and dated estimates).
+  // Standard text-token rates per 1M tokens, updated 2026-12-05 (see source notes and dated estimates).
   // Sources and unsupported charges: PRICING-SOURCES.md.
   const PRESET_GROUPS = [
     { label:'OpenAI', items:[
@@ -11,9 +11,10 @@ function createTokenCostReceiptPresetDefinitions(){
       {id:'gpt-6-sol',modelId:'gpt-6-sol',label:'GPT-6 Sol',input:2,read:.2,write:2.5,write12h:5,output:10,adjustment:'subtract-both',currency:'USD'},
       {id:'gpt-6-luna',label:'GPT-6 Luna',input:.1,read:.01,write:.125,write12h:0.25,output:.5,adjustment:'subtract-both',currency:'USD'},
       {id:'gpt-5.6-terra',label:'GPT-5.6 Terra',input:2,read:.2,write:2.5,write12h:5,output:12,adjustment:'subtract-both',currency:'USD'},
-      // Announcement dates only; UTC date boundaries are estimates. No confirmed post-promotion rate yet.
+      // Announcement dates only; UTC date boundaries are estimates. Standard pricing restored after promotion.
       {id:'gpt-5.6-sol-original',modelIds:['gpt-5.6-sol','gpt-5.6'],label:'GPT-5.6 Sol (2026-08-21 이전)',input:5,read:.5,write:6.25,write12h:12.5,output:30,adjustment:'subtract-both',activeUntil:'2026-08-21',currency:'USD'},
       {id:'gpt-5.6-sol',modelIds:['gpt-5.6-sol','gpt-5.6'],label:'GPT-5.6 Sol (2026-08-21–11-30 프로모션)',input:4,read:.4,write:5,write12h:10,output:20,adjustment:'subtract-both',activeFrom:'2026-08-21',activeUntil:'2026-12-01',currency:'USD'},
+      {id:'gpt-5.6-sol-standard',modelIds:['gpt-5.6-sol','gpt-5.6'],label:'GPT-5.6 Sol (2026-12-01부터)',input:5,read:.5,write:6.25,write12h:12.5,output:30,adjustment:'subtract-both',activeFrom:'2026-12-01',currency:'USD'},
       {id:'gpt-5.6-luna',label:'GPT-5.6 Luna',input:.2,read:.02,write:.25,write12h:0.5,output:1.2,adjustment:'subtract-both',currency:'USD'},
       {id:'gpt-5.5',label:'GPT-5.5',input:5,read:.5,write:0,output:30,adjustment:'subtract-read',currency:'USD'},
       {id:'gpt-5.4',label:'GPT-5.4',input:2.5,read:.25,write:0,output:15,adjustment:'subtract-read',currency:'USD'},
@@ -52,7 +53,7 @@ function createTokenCostReceiptPresetDefinitions(){
       {id:'deepseek-v4-pro',label:'DeepSeek V4 Pro',input:.66,read:.022,write:0,output:1.98,adjustment:'subtract-read',dynamicPricing:'deepseek-v4',currency:'USD'},
     ]},
     { label:'GLM', items:[
-      {id:'glm-5.3',modelIds:['glm-5.3','glm-5.2','glm-5.1'],label:'GLM-5.1 / 5.2 / 5.3',input:1.4,read:.26,write:0,output:4.4,adjustment:'subtract-read',currency:'USD'},
+      {id:'glm-5.3',modelIds:['glm-5.3','glm-5.2','glm-5.1','glm-5.4'],label:'GLM-5.1 / 5.2 / 5.3 / 5.4',input:1.4,read:.26,write:0,output:4.4,adjustment:'subtract-read',currency:'USD'},
       {id:'glm-5.3-flash',label:'GLM-5.3 Flash',input:.15,read:.03,write:0,output:.5,adjustment:'subtract-read',currency:'USD'},
       {id:'glm-5.3-flashx',label:'GLM-5.3 FlashX',input:.37,read:.075,write:0,output:1.25,adjustment:'subtract-read',currency:'USD'},
       {id:'glm-5',label:'GLM-5',input:1,read:.2,write:0,output:3.2,adjustment:'subtract-read',currency:'USD'},
