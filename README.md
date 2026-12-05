@@ -2,7 +2,7 @@
 
 [한국어 사용법](README-KO.md) · [Changelog](CHANGELOG.md)
 
-View per-message token usage and estimated text API costs in Marinara. **v3.2.3 · compatible with official Marinara Engine v2.5.3**, without Engine modifications.
+View per-message token usage and estimated text API costs in Marinara. **v3.2.4 · compatible with official Marinara Engine v2.5.3**, without Engine modifications.
 
 ## 1. Install
 
@@ -75,7 +75,7 @@ After regeneration or a swipe change, usage may temporarily be unavailable. Reop
 
 Stored exchange rates are reused. The extension refreshes missing or expired rates on startup and when needed after saving rates (six-hour freshness window). You can also refresh them manually in the receipt settings.
 
-> Existing screenshots illustrate the workflow; some labels, options and displayed prices differ in v3.2.3. See the [Korean guide](README-KO.md) for exact UI labels.
+> Existing screenshots illustrate the workflow; some labels, options and displayed prices differ in v3.2.4. See the [Korean guide](README-KO.md) for exact UI labels.
 
 ## Features and billing limitations
 

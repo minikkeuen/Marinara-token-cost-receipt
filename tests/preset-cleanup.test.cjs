@@ -7,14 +7,14 @@ const removed=['glm-4.7','glm-4.7-flashx'];
 const modelsRemoved=['glm-4.5','glm-4.6','glm-4.7','glm-4.7-flashx'];
 (async()=>{
   const t=harness();
-  assert.equal(t.h.PRESETS.length,48);
+  assert.equal(t.h.PRESETS.length,49);
   for(const id of removed)assert.ok(!t.h.PRESETS.some(p=>p.id===id));
   for(const model of modelsRemoved)for(const suffix of ['', '-2026-10-01']){
     assert.equal(t.h.currentPreset({model:model+suffix}),null);
   }
-  const kept=['gpt-6-astra','gpt-6-sol','gpt-6.1-sol','gpt-6-luna','glm-5','glm-5.1','glm-5.2','glm-5.3','glm-5.3-flash','glm-5.3-flashx','kimi-k3','kimi-k2.6'];
+  const kept=['gpt-6-astra','gpt-6-sol','gpt-6.1-sol','gpt-6-luna','glm-5','glm-5.1','glm-5.2','glm-5.3','glm-5.4','glm-5.3-flash','glm-5.3-flashx','kimi-k3','kimi-k2.6'];
   for(const model of kept){
-    const expected=['glm-5.1','glm-5.2'].includes(model)?'glm-5.3':model;
+    const expected=['glm-5.1','glm-5.2','glm-5.4'].includes(model)?'glm-5.3':model;
     for(const prefix of ['', 'openai/', 'anthropic/', 'google/'])assert.equal(t.h.currentPreset({model:prefix+model})?.id,expected);
   }
   const astra=t.h.PRESETS.find(p=>p.id==='gpt-6-astra');
@@ -32,5 +32,5 @@ const modelsRemoved=['glm-4.5','glm-4.6','glm-4.7','glm-4.7-flashx'];
     assert.ok(Math.abs(result.total-(200*2+800*.2+10*3+200*4)/1e6)<1e-12);
   }
 
-  console.log('PASS: 48 presets; legacy GLM models excluded; current model IDs/grouped aliases preserved; removed-model saved profiles retained.');
+  console.log('PASS: 49 presets; legacy GLM models excluded; current model IDs/grouped aliases preserved; removed-model saved profiles retained.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

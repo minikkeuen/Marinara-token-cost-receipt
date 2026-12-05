@@ -3,7 +3,7 @@
   "version": 1,
   "config": {
     "name": "Token Cost Receipt",
-    "version": "3.2.3",
+    "version": "3.2.4",
     "description": "Shows per-message token usage and estimated text API costs with saved usage, historical Standard API presets, custom rates, and USD/CNY to KRW conversion.",
     "runtime": "client",
     "enabled": false,

@@ -32,7 +32,10 @@ const at=(model,date)=>currentPreset({model,messageTimestamp:Date.parse(date)});
 for(const model of ['gpt-5.6-sol','gpt-5.6','gpt-5.6-sol-2026-08-01']){
   assert.equal(at(model,'2026-08-20T23:59:59Z').input,5);
   assert.equal(at(model,'2026-08-21T00:00:00Z').input,4);
-  assert.equal(at(model,'2026-12-01T00:00:00Z'),null);
+  assert.equal(at(model,'2026-11-30T23:59:59Z').input,4);
+  const restored=at(model,'2026-12-01T00:00:00Z');
+  assert.equal(restored.id,'gpt-5.6-sol-standard');
+  for(const [field,expected] of Object.entries({input:5,read:.5,write:6.25,write12h:12.5,output:30,currency:'USD'}))assert.equal(restored[field],expected);
 }
 assert.equal(at('claude-sonnet-5-5','2026-10-06T23:59:59Z').read,.2);
 assert.equal(at('claude-sonnet-5-5-2026-09-28','2026-10-07T00:00:00Z').read,.1);
@@ -82,7 +85,7 @@ assert.equal(resolveProfile({profiles:{'google::gemini-4-carbon-flex':legacy}},{
 assert.equal(resolveProfile({profiles:{'google::gemini-4-carbon-flex':legacy}},{provider:'custom',model:'google/gemini-4-carbon'}).priceSource,'preset');
 assert.equal(resolveProfile({profiles:{'custom::gemini-4-carbon':{...legacy,input:0,output:0,read:0}}},{provider:'custom',model:'gemini-4-carbon'}).input,0);
 assert.equal(resolveProfile({}, {provider:'google',model:'models/gemini-4-carbon',messageTimestamp:Date.parse('2026-12-01')}).input,4);
-assert.equal(resolveProfile({}, {provider:'custom',model:'gpt-5.6-sol',messageTimestamp:Date.parse('2026-12-01')}).priceSource,'none');
+assert.equal(resolveProfile({}, {provider:'custom',model:'gpt-5.6-sol',messageTimestamp:Date.parse('2026-12-01')}).priceSource,'preset');
 assert.equal(resolveProfile({}, {provider:'custom',model:'unknown-model'}).priceSource,'none');
 const proxyLong={provider:'custom',model:'openai/gpt-6.2-sol-flex',tokensPrompt:272001,tokensCompletion:100};
 assert.equal(compute(proxyLong,resolveProfile({},proxyLong)).rates.input,4);
@@ -94,7 +97,7 @@ const historicalCases=[
   ['gemini-4-carbon','2026-12-01T00:00:00Z'],['gemini-4-argon','2026-12-01T00:00:00Z'],
   ['gemini-3.6-flash','2027-01-01T00:00:00Z'],['gemini-3.7-flash','2027-01-01T00:00:00Z'],
   ['gemini-3.8-flash','2027-01-01T00:00:00Z'],['claude-sonnet-5-5','2026-10-07T00:00:00Z'],
-  ['gpt-5.6-sol','2026-08-21T00:00:00Z'],
+  ['gpt-5.6-sol','2026-08-21T00:00:00Z'],['gpt-5.6-sol','2026-12-01T00:00:00Z'],
 ];
 for(const [model,boundary] of historicalCases){
   const end=Date.parse(boundary),times=[end-1,end];
@@ -115,5 +118,21 @@ for(const [model,boundary] of historicalCases){
   assert.equal(resolveProfile({profiles:{[key]:custom}},{...g,messageTimestamp:times[1]}).input,7);
 }
 const expired={provider:'openai',model:'gpt-5.6-sol',messageTimestamp:Date.parse('2026-12-01')};
-assert.equal(resolveProfile({profiles:{'openai::gpt-5.6-sol':{input:4,read:.4,write:5,output:20,currency:'USD',adjustment:'subtract-both',cacheTtl:'30m'}}},expired).priceSource,'none');
-console.log('PASS: v3.2.3 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
+assert.equal(resolveProfile({profiles:{'openai::gpt-5.6-sol':{input:4,read:.4,write:5,output:20,currency:'USD',adjustment:'subtract-both',cacheTtl:'30m'}}},expired).priceSource,'preset');
+for(const model of ['glm-5.1','glm-5.2','glm-5.3','glm-5.4','glm-5.4-2026-11-24','z-ai/glm-5.4','glm-5.4-flex']) {
+  const g={provider:'custom',model,tokensPrompt:1000000,tokensCachedPrompt:200000,tokensCompletion:100000};
+  const p=resolveProfile({},g);
+  assert.equal(p.id,'glm-5.3');assert.equal(p.input,1.4);assert.equal(p.read,.26);assert.equal(p.output,4.4);
+  assert.ok(Math.abs(compute(g,p).total-1.612)<1e-12);
+}
+const fixedGlm={input:9,read:1,write:0,output:10,currency:'CNY',adjustment:'subtract-read',pricingMode:'fixed'};
+assert.equal(resolveProfile({profiles:{'custom::glm-5.4':fixedGlm}},{provider:'custom',model:'glm-5.4'}).input,9);
+assert.equal(resolveProfile({profiles:{'custom::glm-5.4':fixedGlm}},{provider:'custom',model:'glm-5.4'}).currency,'CNY');
+for(const [ttl,write] of [['30m',6.25],['12h',12.5]]){
+  const g={...expired,tokensPrompt:272001,tokensCachedPrompt:100,tokensCacheWritePrompt:200,tokensCompletion:300};
+  const p=resolveProfile({cacheTtl:ttl},g);
+  assert.equal(p.write,write);assert.equal(compute(g,p).rates.write,write*2);
+  assert.equal(compute(g,p).rates.output,45);
+}
+assert.equal(resolveProfile({currency:'USD'}, {provider:'custom',model:'unknown-model'}).currency,'USD');
+console.log('PASS: v3.2.4 regression—aliases, saved profiles, long context, date boundaries, DeepSeek history');
