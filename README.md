@@ -1,6 +1,6 @@
 # Marinara Token Cost Receipt
 
-[한국어 사용법](README-KO.md) · [Changelog](CHANGELOG.md)
+[한국어 사용법](README-KO.md) · [Changelog](CHANGELOG.md) · [Illustrated guide (한국어)](https://minikkeuen.github.io/Marinara-token-cost-receipt/)
 
 View per-message token usage and estimated text API costs in Marinara. **v3.2.4 · compatible with official Marinara Engine v2.5.3**, without Engine modifications.
 
