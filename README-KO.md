@@ -1,6 +1,6 @@
 # Token Cost Receipt
 
-[English](README.md) · [변경 이력](CHANGELOG.md)
+[English](README.md) · [변경 이력](CHANGELOG.md) · [그림으로 보는 사용법](https://minikkeuen.github.io/Marinara-token-cost-receipt/)
 
 Marinara의 AI 메시지별 토큰 사용량과 예상 API 비용을 확인하는 확장입니다. **v3.2.4 · 공식 Marinara Engine v2.5.3 호환** (엔진 수정 불필요).
 
