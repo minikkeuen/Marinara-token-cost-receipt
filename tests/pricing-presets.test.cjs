@@ -48,7 +48,7 @@ for(const p of t.h.PRESETS) {
   if(p.write1h!=null){body.querySelector('[name=cacheTtl]').value='1h';body.querySelector('[name=cacheTtl]').listeners.get('change')();assert.equal(body.querySelector('[name=write]').value,String(p.write1h));}
 }
 // Expected groups retain every individual model ID and only one displayed option.
-for(const [model,id] of Object.entries({'gemini-3.6-flash':'gemini-3.8-flash','gemini-3.7-flash':'gemini-3.8-flash','glm-5.1':'glm-5.3','glm-5.2':'glm-5.3','glm-5.4':'glm-5.3','claude-opus-4-5':'claude-opus-5','claude-opus-4-6':'claude-opus-5','claude-opus-4-7':'claude-opus-5','claude-opus-4-8':'claude-opus-5','claude-sonnet-5-5':'claude-sonnet-5-5-original','claude-mythos-5-1':'claude-fable-5-1'}))assert.equal(t.h.currentPreset({model:model+'-2026-09-28'})?.id,id);
+for(const [model,id] of Object.entries({'gemini-helium':'gemini-4-hydrogen','gemini-3.6-flash':'gemini-3.8-flash','gemini-3.7-flash':'gemini-3.8-flash','glm-5.1':'glm-5.3','glm-5.2':'glm-5.3','glm-5.4':'glm-5.3','claude-opus-4-5':'claude-opus-5','claude-opus-4-6':'claude-opus-5','claude-opus-4-7':'claude-opus-5','claude-opus-4-8':'claude-opus-5','claude-sonnet-5-5':'claude-sonnet-5-5-original','claude-mythos-5-1':'claude-fable-5-1'}))assert.equal(t.h.currentPreset({model:model+'-2026-09-28'})?.id,id);
 assert.ok(!t.h.PRESETS.some(p=>p.id==='claude-sonnet-5-until-2026-08-31'));
 assert.equal(t.h.currentPreset({model:'unknown'}),null);
 assert.equal(t.h.currentPreset({model:'gpt-6.0-unlisted'})?.id,'gpt-6-astra');
