@@ -1,4 +1,8 @@
-# 프리셋 가격 검증 — 2026-12-05
+# 프리셋 가격 검증 — 2026-12-21
+
+## 2026-12-21 (v3.2.5)
+
+- [Google Gemini 가격표](https://ai.google.dev/gemini-api/docs/pricing): Gemini Helium (`gemini-helium`) 일반 텍스트 입력/캐시 읽기/쓰기/출력 1.5/0.075/0/7.5 USD per 1M tokens (출력에 사고 토큰 포함). 동일 단가의 Hydrogen 프리셋 ID를 유지하고 모델 ID를 추가합니다. 쓰기 0은 기존 계산 범위이며 별도 Deferred/Vertex 단가는 추가하지 않습니다.
 
 ## 2026-12-05 가격 검증 (v3.2.4)
 
